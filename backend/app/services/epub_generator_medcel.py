@@ -63,7 +63,12 @@ def _block_to_html(block: DocxBlock, edit_counter: list[int]) -> str:
         return f'<h3 data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(block.content)}</h3>\n'
 
     if block.block_type == "list_item":
-        if block.level and block.level >= 1:
+        level = block.level or 0
+        if level >= 3:
+            return f'<ol class="nivel4"><li data-edit-id="{_next_edit_id(edit_counter)}"><b2>○</b2> {block.content}</li></ol>\n'
+        if level == 2:
+            return f'<ol class="nivel3"><li data-edit-id="{_next_edit_id(edit_counter)}"><b2>○</b2> {block.content}</li></ol>\n'
+        if level == 1:
             return f'<ol class="nivel2"><li data-edit-id="{_next_edit_id(edit_counter)}"><b2>○</b2> {block.content}</li></ol>\n'
         return f'<ol><li data-edit-id="{_next_edit_id(edit_counter)}"><b2>●</b2> {block.content}</li></ol>\n'
 
@@ -125,7 +130,7 @@ def _build_chapter_xhtml(structure: DocxStructure) -> str:
         lines.append('<hr/>')
         lines.append('<h3 class="referencias sigil_not_in_toc">REFERÊNCIAS</h3>')
         for ref in structure.references:
-            lines.append(f'<p class="referencia" data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(ref)}</p>')
+            lines.append(f'<p class="referencia" data-edit-id="{_next_edit_id(edit_counter)}">{ref}</p>')
 
     # Botão voltar
     lines.append('<hr/>')

@@ -69,7 +69,7 @@ class DocxBlock:
     content: str = ""    # texto HTML-safe
     image: DocxImage = None
     raw_html: str = ""   # HTML já montado (para tabelas)
-    level: int = 0        # nível de indentação de list_item (0 = nível 1, >=1 = nível 2)
+    level: int = 0        # nível de indentação nativo do Word (w:ilvl): 0-3 = nível 1-4
 
 
 @dataclass
@@ -101,6 +101,7 @@ H2_PATTERN = re.compile(
 H3_PATTERN = re.compile(r"^(\d+\.\d+)\s+\S+")
 AUTHOR_PATTERN = re.compile(r"[A-Z][a-záéíóú]+\s+[A-Z][a-záéíóú]+")
 ALERT_PATTERN = re.compile(r"^(ALERTA|PONTO DE PROVA|ATENÇÃO|IMPORTANTE|DICA|CUIDADO)[:\s]", re.IGNORECASE)
+IMPORTANTE_TAG_PATTERN = re.compile(r"#importante", re.IGNORECASE)
 CAPTION_PATTERN = re.compile(r"^(Figura|Quadro|Imagem|Tabela)\s+\d+", re.IGNORECASE)
 SOURCE_PATTERN = re.compile(r"^(Fonte|Legenda|Source):", re.IGNORECASE)
 BULLET_CHARS = ("▶", "▷", "•", "-", "–")
@@ -258,6 +259,13 @@ def _escape_html(text: str) -> str:
             .replace('"', "&quot;"))
 
 
+def _highlight_importante_tag(html: str) -> str:
+    """Envolve toda ocorrência literal de '#importante' (case-insensitive) com
+    <b2>, aplicando magenta+negrito da marca. A tag continua visível no texto,
+    só ganha o estilo — não é removida nem afeta o restante do trecho."""
+    return IMPORTANTE_TAG_PATTERN.sub(lambda m: f"<b2>{m.group(0)}</b2>", html)
+
+
 def _runs_to_html(runs: list[dict]) -> str:
     parts = []
     for r in runs:
@@ -273,7 +281,7 @@ def _runs_to_html(runs: list[dict]) -> str:
             parts.append(f"<i>{text}</i>")
         else:
             parts.append(text)
-    return "".join(parts)
+    return _highlight_importante_tag("".join(parts))
 
 
 def _is_h2_candidate(text: str, runs: list[dict]) -> bool:
@@ -460,7 +468,7 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
             continue
 
         if in_references:
-            references.append(text)
+            references.append(_runs_to_html(runs))
             continue
 
         # Legenda de figura/quadro — guarda para aplicar na PRÓXIMA imagem

@@ -95,6 +95,12 @@ li {
 ol.nivel2 {
   margin-left: 1.5em;
 }
+ol.nivel3 {
+  margin-left: 2.5em;
+}
+ol.nivel4 {
+  margin-left: 3.5em;
+}
 .destaque {
   background-color: #f1f1f1;
   padding-top: 10px;
