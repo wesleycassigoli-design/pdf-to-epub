@@ -136,7 +136,7 @@ position: relative;
 
 li::before {
 content: "•";
-color: #182143;
+color: #ce0058;
 position: absolute;
 left: 0;
 font-family: "AfyaSans-Regular";
