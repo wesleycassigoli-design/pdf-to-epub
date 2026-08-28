@@ -174,8 +174,22 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     não entram em outro. Sem barra desenhada correspondente (PDF sem esse
     padrão visual), nenhum bloco vira fração — cai no fallback normal
     (rule 12), como antes desta regra existir.
+18. Imagem genérica do corpo (ex. gráfico/figura inserido como imagem no
+    PDF, como uma curva ROC) — DIFERENTE dos ícones fixos (ICONE_
+    ConceitoMatador/ComoCaiNaProva), que são sempre assets próprios do app,
+    nunca extraídos do PDF. Detectada via page.get_image_info(xrefs=True)
+    + doc.extract_image(xref) — bytes reais da imagem embutida no PDF.
+    Filtrada por área mínima (IMAGEM_MIN_AREA_PT2) pra não capturar
+    ícones/decorações pequenas incidentalmente embutidas como raster.
+    Posicionada na ordem de leitura por proximidade vertical (y0 da
+    imagem vs. y0 dos blocos de texto da página) — inserida no fluxo
+    ANTES do primeiro bloco de texto cujo topo esteja abaixo do topo da
+    imagem (funciona bem o bastante pro caso comum: imagem, depois a
+    legenda "Figura N" logo abaixo). PDF sem imagens compatíveis não gera
+    nenhum bloco "imagem" — nunca trava a conversão.
 """
 
+import base64
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -292,7 +306,7 @@ class IncidenciaData:
 class CadernoV2Block:
     # capitulo_titulo | subtitulo | como_cai_na_prova | prova_label |
     # gabarito_comentario | destaque | list_item | paragraph | incidencia | hr |
-    # table | fracao
+    # table | fracao | imagem
     block_type: str
     content: str = ""
     toc_id: int | None = None
@@ -319,6 +333,7 @@ class CadernoV2Structure:
     # pra gerar um <style> de override no XHTML, em vez de fixar uma cor só.
     heading_color: str = NAVY
     como_cai_na_prova_color: str = MAGENTA
+    images: list[CadernoV2Image] = field(default_factory=list)  # rule 18 — imagens genéricas extraídas do corpo do PDF
 
 
 # ─── Runs inline (bold/itálico) ───────────────────────────────────────────────
@@ -1060,6 +1075,96 @@ def _extract_page_fractions(page: "fitz.Page", content_blocks: list[dict], table
     return groups
 
 
+# ─── Rule 18 — imagem genérica do corpo (ex. gráfico/figura) ────────────────
+
+# Área mínima (pt²) pra uma imagem raster da página contar como "figura do
+# corpo" — filtra ícones/decorações pequenas incidentalmente embutidas como
+# raster (os ícones fixos do template, ICONE_ConceitoMatador/ComoCaiNaProva,
+# NUNCA vêm do PDF de qualquer forma — são sempre assets próprios do app;
+# este filtro é só defensivo contra outro raster pequeno não relacionado).
+IMAGEM_MIN_AREA_PT2 = 2000.0
+
+# Acima desse percentual da área da página, a imagem quase certo é um FUNDO
+# decorativo full-bleed (capa/contracapa/página de crédito), não uma figura
+# de conteúdo (gráfico/curva ROC etc.) — confirmado empiricamente: o 2º PDF
+# de referência tem um fundo gradiente magenta/roxo cobrindo ~100% da página
+# em 3 páginas (capa, uma marcada "direitos reservados" e a última página) —
+# nenhuma delas devia gerar um bloco "imagem" no corpo do texto.
+IMAGEM_MAX_AREA_RATIO = 0.5
+
+# Tolerância (pt) pra considerar que uma imagem cobre a largura inteira da
+# página e encosta na borda superior/inferior — banda decorativa de rodapé/
+# cabeçalho (ex. uma faixa gráfica repetida em várias páginas do 2º PDF de
+# referência, ~26% da área da página, mas claramente não é uma figura de
+# conteúdo pelo formato e posição).
+IMAGEM_EDGE_BAND_TOLERANCE_PT = 5.0
+
+_IMAGE_EXT_MEDIA_TYPE = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+}
+
+
+def _is_decorative_edge_band(bbox, page_rect) -> bool:
+    x0, y0, x1, y1 = bbox
+    full_width = (x1 - x0) >= (page_rect.width - IMAGEM_EDGE_BAND_TOLERANCE_PT)
+    touches_top = y0 <= IMAGEM_EDGE_BAND_TOLERANCE_PT
+    touches_bottom = y1 >= page_rect.height - IMAGEM_EDGE_BAND_TOLERANCE_PT
+    return full_width and (touches_top or touches_bottom)
+
+
+def _extract_page_images(page: "fitz.Page", doc: "fitz.Document", image_counter: list[int]) -> list[dict]:
+    """Imagens rasters da página (rule 18) — via get_image_info(xrefs=True)
+    + doc.extract_image(xref), bytes reais. `image_counter` é um contador
+    global (mutável, compartilhado entre páginas) pra nome de arquivo único
+    em todo o documento. Nunca trava: qualquer falha na extração de uma
+    imagem específica só pula essa imagem (warning implícito via log, não
+    interrompe a conversão)."""
+    infos: list[dict] = []
+    seen_xrefs: set = set()
+    page_area = page.rect.width * page.rect.height
+    try:
+        image_infos = page.get_image_info(xrefs=True)
+    except Exception:
+        return infos
+    for info in image_infos:
+        xref = info.get("xref")
+        bbox = info.get("bbox")
+        if not xref or bbox is None:
+            continue
+        if xref in seen_xrefs:
+            continue
+        x0, y0, x1, y1 = bbox
+        area = (x1 - x0) * (y1 - y0)
+        if area < IMAGEM_MIN_AREA_PT2:
+            continue
+        if page_area > 0 and area > IMAGEM_MAX_AREA_RATIO * page_area:
+            continue  # fundo decorativo full-bleed, não figura de conteúdo
+        if _is_decorative_edge_band(bbox, page.rect):
+            continue  # banda decorativa de topo/rodapé, não figura de conteúdo
+        seen_xrefs.add(xref)
+        try:
+            extracted = doc.extract_image(xref)
+        except Exception:
+            continue
+        data = extracted.get("image")
+        ext = (extracted.get("ext") or "png").lower()
+        if not data:
+            continue
+        media_type = _IMAGE_EXT_MEDIA_TYPE.get(ext, "image/png")
+        image_counter[0] += 1
+        filename = f"figura_pdf_{image_counter[0]}.{ext}"
+        infos.append({
+            "y0": y0,
+            "filename": filename,
+            "media_type": media_type,
+            "data_b64": base64.b64encode(data).decode("ascii"),
+        })
+    infos.sort(key=lambda i: i["y0"])
+    return infos
+
+
 # ─── Processador principal ───────────────────────────────────────────────────
 
 def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> CadernoV2Structure:
@@ -1074,6 +1179,12 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     toc_entries: list[tuple] = []
     warnings: list[str] = []
     toc_counter = 0
+
+    # Rule 18 — imagens genéricas extraídas do corpo do PDF, coletadas em
+    # todas as páginas; image_counter é global (mutável) pra nome de
+    # arquivo único no documento inteiro.
+    images: list[CadernoV2Image] = []
+    image_counter = [0]
 
     last_block_page: int | None = None
     open_block_ref: CadernoV2Block | None = None  # último bloco de conteúdo emitido, pra continuação entre páginas
@@ -1150,9 +1261,30 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             block_id_to_fraction[id(group["numerator_block"])] = group_idx
             block_id_to_fraction[id(group["denominator_block"])] = group_idx
 
+        # Rule 18 — imagens genéricas da página, em ordem de leitura (y0
+        # crescente) — interleadas no fluxo de blocos conforme a posição
+        # vertical de cada bloco de texto (ver next_image_idx no loop abaixo).
+        page_images = _extract_page_images(page, doc, image_counter)
+        next_image_idx = 0
+
         for block in content_blocks:
             if not block.get("lines"):
                 continue
+
+            # Regra 18 — insere qualquer imagem da página cujo topo esteja
+            # acima do topo deste bloco de texto, antes de processá-lo (pode
+            # inserir mais de uma, se houver várias imagens empilhadas antes
+            # do próximo texto).
+            while next_image_idx < len(page_images) and page_images[next_image_idx]["y0"] <= block["bbox"][1]:
+                img = page_images[next_image_idx]
+                images.append(CadernoV2Image(
+                    filename=img["filename"], data_b64=img["data_b64"], media_type=img["media_type"]
+                ))
+                new_block = CadernoV2Block("imagem", content=img["filename"])
+                blocks.append(new_block)
+                open_block_ref = new_block
+                last_block_page = page_num
+                next_image_idx += 1
 
             # Regra 16 — bloco de célula de tabela: nunca processado como
             # parágrafo solto. Só o 1º bloco de célula encontrado (em ordem
@@ -1373,6 +1505,19 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             blocks.append(new_block)
             open_block_ref = new_block
 
+        # Regra 18 — imagens que sobraram (nenhum bloco de texto abaixo
+        # delas nesta página — ex. imagem no fim da página).
+        while next_image_idx < len(page_images):
+            img = page_images[next_image_idx]
+            images.append(CadernoV2Image(
+                filename=img["filename"], data_b64=img["data_b64"], media_type=img["media_type"]
+            ))
+            new_block = CadernoV2Block("imagem", content=img["filename"])
+            blocks.append(new_block)
+            open_block_ref = new_block
+            last_block_page = page_num
+            next_image_idx += 1
+
     if not blocks:
         warnings.append("Nenhum bloco de conteúdo reconhecido no PDF — verifique se o arquivo segue o padrão esperado.")
 
@@ -1406,4 +1551,5 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         used_font_fallback=True,
         heading_color=heading_color_detected or NAVY,
         como_cai_na_prova_color=como_prova_color_detected or MAGENTA,
+        images=images,
     )

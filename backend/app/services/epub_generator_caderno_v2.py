@@ -24,6 +24,7 @@ leitores Chromium/WebKit. INCIDÊNCIA e o Sumário gerado usam AfyaSans-Bold/
 Regular como substituto visual.
 """
 
+import base64
 import os
 import uuid
 import zipfile
@@ -217,6 +218,12 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
         elif block.block_type == "paragraph":
             lines.append(f'<p data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>')
 
+        elif block.block_type == "imagem":
+            lines.append(
+                f'<img class="figura-corpo" data-edit-id="{_next_edit_id(edit_counter)}" '
+                f'alt="" src="../Images/{block.content}"/>'
+            )
+
         elif block.block_type == "fracao":
             lines.append(
                 '<div class="fracao">\n'
@@ -280,7 +287,7 @@ def _build_sumario_xhtml(structure: CadernoV2Structure) -> str:
 
 # ─── OPF / NCX ────────────────────────────────────────────────────────────────
 
-def _make_content_opf(book_id: str, title: str) -> str:
+def _make_content_opf(book_id: str, title: str, images: list) -> str:
     uid = f"urn:uuid:{book_id}"
 
     manifest_items = [
@@ -296,6 +303,13 @@ def _make_content_opf(book_id: str, title: str) -> str:
     manifest_items += [
         f'<item id="{fname.rsplit(".", 1)[0]}.ttf" href="Fonts/{fname}" media-type="font/ttf"/>'
         for fname in _FONT_FILES
+    ]
+    # Rule 18 — imagens genéricas extraídas do corpo do PDF (ex. gráfico/
+    # figura), embutidas com o mesmo mecanismo dos ícones fixos acima, mas
+    # com nome/media-type dinâmicos (ver pdf_processor_caderno_v2.py).
+    manifest_items += [
+        f'<item id="{img.filename.rsplit(".", 1)[0]}" href="Images/{img.filename}" media-type="{img.media_type}"/>'
+        for img in images
     ]
     manifest = "\n    ".join(manifest_items)
 
@@ -377,7 +391,7 @@ def build_epub_caderno_v2(structure: CadernoV2Structure, output_path: str) -> st
 
     body_xhtml = _build_body_xhtml(structure)
     sumario_xhtml = _build_sumario_xhtml(structure)
-    content_opf = _make_content_opf(book_id, structure.title)
+    content_opf = _make_content_opf(book_id, structure.title, structure.images)
     toc_ncx = _make_toc_ncx(book_id, structure.title, structure.toc_entries)
     css = _CSS_PATH.read_text(encoding="utf-8")
 
@@ -398,6 +412,8 @@ def build_epub_caderno_v2(structure: CadernoV2Structure, output_path: str) -> st
             zf.write(_FONTS_DIR / fname, f"OEBPS/Fonts/{fname}")
         for fname in _ICON_FILES:
             zf.write(_ICONS_DIR / fname, f"OEBPS/Images/{fname}")
+        for img in structure.images:
+            zf.writestr(f"OEBPS/Images/{img.filename}", base64.b64decode(img.data_b64))
 
     logger.info(
         "epub_caderno_v2_built",
