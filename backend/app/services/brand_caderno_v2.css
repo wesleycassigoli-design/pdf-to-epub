@@ -229,6 +229,32 @@ margin-bottom: 0;
 }
 
 
+/* FRAÇÃO / EQUAÇÃO --------------------------------- */
+
+.fracao {
+display: table;
+margin: 0.6em auto;
+text-align: center;
+}
+
+.fracao .numerador,
+.fracao .denominador {
+display: block;
+font-family: "AfyaSans-Regular";
+color: #333333;
+padding: 0 0.4em;
+}
+
+.fracao .numerador {
+border-bottom: 2px solid #333333;
+padding-bottom: 0.15em;
+}
+
+.fracao .denominador {
+padding-top: 0.15em;
+}
+
+
 /* TABELAS (Quadro N) --------------------------------- */
 
 table.quadro {

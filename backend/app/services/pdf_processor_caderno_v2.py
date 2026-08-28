@@ -160,6 +160,20 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     blocos de célula da mesma tabela são silenciosamente pulados (já
     fazem parte do "table" emitido). A legenda ("Quadro N – ...") fica
     fora da bbox da tabela — não é afetada, continua pelo fallback normal.
+17. Fração/equação (ex. VPP, VPN, sensibilidade, razão de verossimilhança):
+    dois blocos de texto CURTOS (até FRACTION_MAX_OPERAND_CHARS caracteres
+    cada — evita casar com dois parágrafos normais separados por uma linha
+    decorativa qualquer), um imediatamente acima e outro imediatamente
+    abaixo de uma linha reta e curta desenhada na página (get_drawings(),
+    type "s", bbox de altura ~0 — rect.y0==rect.y1), com sobreposição
+    horizontal entre os dois blocos e a linha. Os dois blocos (nunca
+    tabela, nunca heading — geometricamente nunca seriam, mas a checagem
+    de tabela tem prioridade e roda antes) viram uma unidade "fracao"
+    (numerador + denominador), não dois <p> soltos. Cada linha só é usada
+    UMA vez (o par mais próximo geometricamente); blocos já usados num par
+    não entram em outro. Sem barra desenhada correspondente (PDF sem esse
+    padrão visual), nenhum bloco vira fração — cai no fallback normal
+    (rule 12), como antes desta regra existir.
 """
 
 import re
@@ -278,7 +292,7 @@ class IncidenciaData:
 class CadernoV2Block:
     # capitulo_titulo | subtitulo | como_cai_na_prova | prova_label |
     # gabarito_comentario | destaque | list_item | paragraph | incidencia | hr |
-    # table
+    # table | fracao
     block_type: str
     content: str = ""
     toc_id: int | None = None
@@ -288,6 +302,7 @@ class CadernoV2Block:
     in_prova_caixa: bool = False  # rule 13 — dentro da caixa rosa de "Como cai na prova!"
     table_header: list[str] | None = None  # só "table" (rule 16) — 1ª linha da grade
     table_rows: list[list[str]] | None = None  # só "table" (rule 16) — linhas de corpo
+    denominator: str = ""  # só "fracao" (rule 17) — content é o numerador
 
 
 @dataclass
@@ -944,6 +959,107 @@ def _table_index_for_block(block: dict, page_tables: list[dict]) -> int | None:
     return None
 
 
+# ─── Rule 17 — fração/equação (barra desenhada entre dois blocos curtos) ────
+
+# Linha reta e curta desenhada — a barra da fração. get_drawings() retorna
+# um path type="s" com rect de altura ~0 (confirmado empiricamente: uma
+# linha desenhada via page.draw_line vira {'type': 's', 'rect': Rect(x0,
+# y,x1,y), ...}, ou seja y0==y1). Tolerância pequena pra arredondamento.
+FRACTION_BAR_MAX_HEIGHT_PT = 1.5
+FRACTION_BAR_MIN_WIDTH_PT = 4.0
+
+# Distância vertical máxima (pt) entre a barra e o numerador/denominador —
+# frações são compactas; um gap grande indica que não são o mesmo elemento.
+FRACTION_MAX_GAP_PT = 14.0
+
+# Sobreposição horizontal mínima (pt, com folga negativa) entre o bloco
+# candidato e a barra, pra não casar um bloco de outra coluna/parágrafo
+# que só por acaso está na altura certa.
+FRACTION_HORIZONTAL_SLACK_PT = 2.0
+
+# Tamanho máximo (chars) do numerador/denominador — frações reais são
+# curtas (uma palavra, sigla ou pequena expressão); acima disso, quase
+# certo que a "linha" achada é uma decoração não relacionada (ex. um
+# separador entre seções) e os blocos ao redor são parágrafos normais.
+FRACTION_MAX_OPERAND_CHARS = 40
+
+
+def _fraction_bar_rects(page: "fitz.Page") -> list["fitz.Rect"]:
+    bars = []
+    for d in page.get_drawings():
+        if d.get("type") not in ("s", "fs"):
+            continue
+        rect = d.get("rect")
+        if rect is None:
+            continue
+        height = rect.y1 - rect.y0
+        width = rect.x1 - rect.x0
+        if height <= FRACTION_BAR_MAX_HEIGHT_PT and width >= FRACTION_BAR_MIN_WIDTH_PT:
+            bars.append(rect)
+    return bars
+
+
+def _block_overlaps_bar_x(block: dict, bar) -> bool:
+    x0, _, x1, _ = block["bbox"]
+    return not (x1 < bar.x0 - FRACTION_HORIZONTAL_SLACK_PT or x0 > bar.x1 + FRACTION_HORIZONTAL_SLACK_PT)
+
+
+def _closest_block_above_bar(bar, content_blocks: list[dict], used_ids: set) -> dict | None:
+    best = None
+    for b in content_blocks:
+        if id(b) in used_ids or not b.get("lines"):
+            continue
+        y1 = b["bbox"][3]
+        if y1 > bar.y0 + 1.0 or (bar.y0 - y1) > FRACTION_MAX_GAP_PT:
+            continue
+        if not _block_overlaps_bar_x(b, bar):
+            continue
+        if best is None or y1 > best["bbox"][3]:
+            best = b
+    return best
+
+
+def _closest_block_below_bar(bar, content_blocks: list[dict], used_ids: set) -> dict | None:
+    best = None
+    for b in content_blocks:
+        if id(b) in used_ids or not b.get("lines"):
+            continue
+        y0 = b["bbox"][1]
+        if y0 < bar.y1 - 1.0 or (y0 - bar.y1) > FRACTION_MAX_GAP_PT:
+            continue
+        if not _block_overlaps_bar_x(b, bar):
+            continue
+        if best is None or y0 < best["bbox"][1]:
+            best = b
+    return best
+
+
+def _extract_page_fractions(page: "fitz.Page", content_blocks: list[dict], table_regions: list[tuple]) -> list[dict]:
+    """Pares (numerador, denominador) da página — ver rule 17. `table_regions`
+    (bboxes das tabelas já detectadas, rule 16) filtra fora as linhas de
+    grade de tabela, que também são retas/curtas e senão seriam confundidas
+    com barra de fração."""
+    groups: list[dict] = []
+    used_ids: set = set()
+    bars = _fraction_bar_rects(page)
+    bars.sort(key=lambda r: r.y0)
+    for bar in bars:
+        bar_cy = (bar.y0 + bar.y1) / 2
+        bar_cx = (bar.x0 + bar.x1) / 2
+        if any(tx0 <= bar_cx <= tx1 and ty0 <= bar_cy <= ty1 for tx0, ty0, tx1, ty1 in table_regions):
+            continue
+        num = _closest_block_above_bar(bar, content_blocks, used_ids)
+        den = _closest_block_below_bar(bar, content_blocks, used_ids)
+        if num is None or den is None:
+            continue
+        if len(_block_text(num)) > FRACTION_MAX_OPERAND_CHARS or len(_block_text(den)) > FRACTION_MAX_OPERAND_CHARS:
+            continue
+        used_ids.add(id(num))
+        used_ids.add(id(den))
+        groups.append({"numerator_block": num, "denominator_block": den})
+    return groups
+
+
 # ─── Processador principal ───────────────────────────────────────────────────
 
 def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> CadernoV2Structure:
@@ -1024,6 +1140,16 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         page_tables = _extract_page_tables(page)
         tables_emitted = [False] * len(page_tables)
 
+        # Rule 17 — pares numerador/denominador da página (barra desenhada
+        # entre dois blocos curtos). block_id_to_fraction mapeia id(block)
+        # -> índice do grupo em page_fractions, pros dois blocos do par.
+        page_fractions = _extract_page_fractions(page, content_blocks, [t["bbox"] for t in page_tables])
+        fractions_emitted = [False] * len(page_fractions)
+        block_id_to_fraction: dict[int, int] = {}
+        for group_idx, group in enumerate(page_fractions):
+            block_id_to_fraction[id(group["numerator_block"])] = group_idx
+            block_id_to_fraction[id(group["denominator_block"])] = group_idx
+
         for block in content_blocks:
             if not block.get("lines"):
                 continue
@@ -1044,6 +1170,26 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     last_block_page = page_num
                     tables_emitted[table_idx] = True
                 heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma tabela
+                continue
+
+            # Regra 17 — bloco de numerador/denominador de fração: nunca
+            # processado como parágrafo solto. Só o 1º dos dois blocos do
+            # par encontrado (em ordem de leitura) emite a unidade "fracao"
+            # inteira; o outro é pulado em silêncio (já faz parte dela).
+            fraction_group_idx = block_id_to_fraction.get(id(block))
+            if fraction_group_idx is not None:
+                if not fractions_emitted[fraction_group_idx]:
+                    group = page_fractions[fraction_group_idx]
+                    new_block = CadernoV2Block(
+                        "fracao",
+                        content=_block_html(group["numerator_block"]),
+                        denominator=_block_html(group["denominator_block"]),
+                    )
+                    blocks.append(new_block)
+                    open_block_ref = new_block
+                    last_block_page = page_num
+                    fractions_emitted[fraction_group_idx] = True
+                heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma fração
                 continue
 
             if _is_header_footer_block(block, page_height):

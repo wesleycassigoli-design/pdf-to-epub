@@ -217,6 +217,14 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
         elif block.block_type == "paragraph":
             lines.append(f'<p data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>')
 
+        elif block.block_type == "fracao":
+            lines.append(
+                '<div class="fracao">\n'
+                f'<span class="numerador" data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</span>\n'
+                f'<span class="denominador" data-edit-id="{_next_edit_id(edit_counter)}">{block.denominator}</span>\n'
+                '</div>'
+            )
+
         elif block.block_type == "table":
             lines.append('<table class="quadro">')
             if block.table_header:
