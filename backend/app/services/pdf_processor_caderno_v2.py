@@ -1099,12 +1099,6 @@ IMAGEM_MAX_AREA_RATIO = 0.5
 # conteúdo pelo formato e posição).
 IMAGEM_EDGE_BAND_TOLERANCE_PT = 5.0
 
-_IMAGE_EXT_MEDIA_TYPE = {
-    "png": "image/png",
-    "jpg": "image/jpeg",
-    "jpeg": "image/jpeg",
-}
-
 
 def _is_decorative_edge_band(bbox, page_rect) -> bool:
     x0, y0, x1, y1 = bbox
@@ -1144,21 +1138,25 @@ def _extract_page_images(page: "fitz.Page", doc: "fitz.Document", image_counter:
         if _is_decorative_edge_band(bbox, page.rect):
             continue  # banda decorativa de topo/rodapé, não figura de conteúdo
         seen_xrefs.add(xref)
+        # Sempre decodifica via Pixmap e reencoda como PNG, em vez de usar
+        # doc.extract_image() (bytes crus) — confirmado no PDF de teste real
+        # "Medidas de Diagnóstico": imagens do InDesign frequentemente vêm
+        # comprimidas como JPEG2000 (ext "jpx"), formato QUE LEITORES DE EPUB
+        # NÃO SUPORTAM. Reencodar garante um PNG universalmente compatível
+        # independente da codificação/colorspace de origem (CMYK, JPX, etc.).
         try:
-            extracted = doc.extract_image(xref)
+            pix = fitz.Pixmap(doc, xref)
+            if pix.colorspace is None or pix.colorspace.n not in (1, 3):
+                pix = fitz.Pixmap(fitz.csRGB, pix)
+            data = pix.tobytes("png")
         except Exception:
             continue
-        data = extracted.get("image")
-        ext = (extracted.get("ext") or "png").lower()
-        if not data:
-            continue
-        media_type = _IMAGE_EXT_MEDIA_TYPE.get(ext, "image/png")
         image_counter[0] += 1
-        filename = f"figura_pdf_{image_counter[0]}.{ext}"
+        filename = f"figura_pdf_{image_counter[0]}.png"
         infos.append({
             "y0": y0,
             "filename": filename,
-            "media_type": media_type,
+            "media_type": "image/png",
             "data_b64": base64.b64encode(data).decode("ascii"),
         })
     infos.sort(key=lambda i: i["y0"])
