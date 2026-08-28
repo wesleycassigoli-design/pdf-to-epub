@@ -83,9 +83,32 @@ margin-bottom: 0.5em;
 }
 
 /* "Como cai na prova!" reaproveita h3.sigil_not_in_toc, mas em magenta —
-   diferenciado pela classe adicional. */
+   diferenciado pela classe adicional. Cor aqui é só o fallback padrão: o
+   XHTML gerado embute um <style> de override com a cor REAL detectada no
+   PDF de origem (navy OU magenta — confirmado que varia por documento,
+   ver pdf_processor_caderno_v2.py), que tem prioridade sobre isto. */
 h3.como-cai-na-prova {
 color: #ce0058;
+}
+
+/* Subcapítulos numerados (rule 2: "1.1" -> h3, "1.2.1" -> h4) — mesmo
+   tratamento visual de h2, mas SEM a classe sigil_not_in_toc (precisam
+   aparecer no sumário/toc.ncx, diferente do subtítulo sem número acima).
+   Cor aqui também é só fallback — mesmo <style> de override do h2. */
+h3[id^="sigil_toc_id_"] {
+font-family: "AfyaSans-Bold";
+color: #182143;
+font-size: 17px;
+margin-top: 1.3em;
+margin-bottom: 0.5em;
+}
+
+h4[id^="sigil_toc_id_"] {
+font-family: "AfyaSans-Bold";
+color: #182143;
+font-size: 15px;
+margin-top: 1.2em;
+margin-bottom: 0.4em;
 }
 
 
@@ -126,9 +149,13 @@ content: "◦";
 
 /* DESTAQUE (conceito matador) --------------------------------- */
 
+/* Sem preenchimento — mudança de estilo pro template inteiro (2026-08-27):
+   antes era fundo rosa + barra lateral grossa; agora é branca/transparente,
+   só borda fina em todo o contorno. Vale pros dois PDFs de referência
+   (inclusive o antigo, que até então usava o fundo preenchido). */
 .destaque {
-background-color: #fdeef3;
-border-left: 4px solid #ce0058;
+background: transparent;
+border: 1px solid #ce0058;
 border-radius: 6px;
 padding: 0.8em 1em 0.8em 1em;
 margin-bottom: 1.2em;
@@ -232,6 +259,21 @@ font-family: "AfyaSans-Bold";
 color: #182143;
 font-size: 14px;
 text-decoration: none;
+}
+
+/* Recuo crescente pra subcapítulos numerados (rule 2: nível 2 = "1.1",
+   nível 3+ = "1.2.1") — nível 1 não tem classe extra, fica no recuo padrão. */
+.sumario-lista li.sumario-nivel2 {
+margin-left: 1.2em;
+}
+
+.sumario-lista li.sumario-nivel3 {
+margin-left: 2.4em;
+}
+
+.sumario-lista li.sumario-nivel2 a,
+.sumario-lista li.sumario-nivel3 a {
+font-size: 12.5px;
 }
 
 

@@ -15,32 +15,68 @@ de texto seguintes) — não é necessário agrupar linhas manualmente.
 
 Heurísticas de detecção (engenharia reversa de
 _referencia_caderno_v2/00_MODELO_CONCEITOS_MATADORES_2026.pdf via inspeção
-span a span; ver comentários de cada função para os valores observados):
+span a span; ver comentários de cada função para os valores observados).
 
-1. Cabeçalho/rodapé: bloco de uma linha, AfyaSans-Bold, size~10, color
-   #ce0058, posicionado nos ~50pt do topo (cabeçalho: nome do capítulo) OU
-   nos ~50pt da base (rodapé: número da página) — descartado sempre.
-2. Título de capítulo: bloco Bold, size~15, color #182143 (navy).
-   - Texto casa com "^\\d+\\.\\s" → <h2 id="sigil_toc_id_N">
-   - Caso contrário → <h3 class="sigil_not_in_toc"> (subtítulo introdutório)
-3. "Como cai na prova!": bloco Bold, size~13, color #ce0058 (magenta) →
-   <h3 class="sigil_not_in_toc"> com o ícone ICONE_ComoCaiNaProva.png (ver
-   rule 13). O bloco imediatamente seguinte, se inteiramente Bold+magenta
+IMPORTANTE — cor NÃO é sinal confiável de detecção (ver rule 2/3/6/14
+abaixo): confirmado por inspeção direta de um segundo PDF de referência
+(_referencia_caderno_v2/caderno_v2_novos_assets/MODELO_BASE_PARA_
+OUTOMATIZADOR.pdf) que o esquema de cores pode vir INVERTIDO em relação ao
+primeiro PDF (títulos de capítulo em magenta em vez de navy, "Como cai na
+prova" em navy em vez de magenta, "Gabarito:" em navy em vez de magenta
+mesmo dentro do MESMO documento onde "Comentários:" e o identificador de
+prova continuam magenta). Cor só é usada como sinal SECUNDÁRIO (estilização
+e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
+único de detecção de heading/prova/gabarito.
+
+1. Cabeçalho/rodapé: bloco de uma linha, Bold, size~10, cor de marca (navy
+   OU magenta — varia por PDF), posicionado nos ~60pt do topo (cabeçalho:
+   nome do capítulo) OU nos ~60pt da base (rodapé: número da página) —
+   descartado sempre.
+2. Título de capítulo/subcapítulo: bloco Bold, size >= 13 (sinal primário:
+   PADRÃO DE TEXTO — o próprio prefixo numérico, ex. "1", "1.1", "1.2.1" —
+   não a cor, que varia por PDF).
+   - Texto casa com "^\\d+(\\.\\d+)*\\.?\\s" → nível = quantidade de números
+     separados por ponto no prefixo ("1"→1, "1.1"→2, "1.2.1"→3) →
+     <h2/h3/h4 id="sigil_toc_id_N"> conforme o nível, sempre no sumário
+     gerado (e no toc.ncx).
+   - Sem prefixo numérico, mas Bold+size no range E cor de marca (navy OU
+     magenta) → <h3 class="sigil_not_in_toc"> (subtítulo introdutório/de
+     fechamento, ex. "Vigilância epidemiológica", "Referências" — nunca
+     no sumário).
+   - A cor REAL usada nos headings deste documento é detectada na primeira
+     ocorrência e aplicada via <style> embutido no <head> do XHTML gerado
+     (CadernoV2Structure.heading_color) — o CSS estático continua com um
+     valor padrão (navy) só como fallback de último caso.
+3. "Como cai na prova" (com ou sem "!"): bloco Bold, size >= 12, texto casa
+   (case-insensitive, acento-insensitive) com "como cai na prova!?" —
+   independente de cor → <h3 class="sigil_not_in_toc como-cai-na-prova">
+   com o ícone ICONE_ComoCaiNaProva.png (ver rule 13), cor real detectada
+   aplicada via <style> embutido (CadernoV2Structure.como_cai_na_prova_color).
+   O bloco imediatamente seguinte, se inteiramente Bold+cor de marca
    (ex.: "2023 - HOB"), é o identificador da prova → <p><b>texto</b></p>.
 4. Bullets: bloco cuja 1ª linha é só o marcador "•" (nível 0) ou "◦" (nível
    1, fonte pode ser ArialMT) → <li>, nível pelo glifo do marcador (não pela
    indentação, que varia).
-5. Caixa de destaque ("conceito matador"): bloco (que NÃO é bullet) cujo
-   PRIMEIRO span é Bold e cuja cor NÃO é uma das cores de heading (navy
-   #182143 / magenta #ce0058) — na prática sempre #333333 (cor do corpo),
-   com uma única observação de #464e69 num rótulo com fonte trocada
-   (NunitoSans) no PDF de referência, tratada aqui como o mesmo padrão
-   editorial (normalizada visualmente, sem tentar reproduzir a fonte
-   incidental) — e cujo texto até o primeiro ":" (soma dos spans bold
-   iniciais) tem menos de DESTAQUE_LABEL_MAX_CHARS caracteres.
-6. "Gabarito: x" / "Comentário(s):": bloco inteiramente Bold+magenta que
-   não é o heading "Como cai na prova!" → <p><b>texto</b></p> (mesmo
-   tratamento do identificador de prova da regra 3).
+5. Caixa de destaque ("conceito matador"), padrão ANTIGO (sem tag oculta —
+   ver rule 14 pro padrão novo): bloco (que NÃO é bullet) cujo PRIMEIRO
+   span é Bold e cuja cor NÃO é uma das cores de heading (navy #182143 /
+   magenta #ce0058) — na prática sempre #333333 (cor do corpo), com uma
+   única observação de #464e69 num rótulo com fonte trocada (NunitoSans) no
+   PDF de referência, tratada aqui como o mesmo padrão editorial
+   (normalizada visualmente, sem tentar reproduzir a fonte incidental) — e
+   cujo texto até o primeiro ":" (soma dos spans bold iniciais) tem menos
+   de DESTAQUE_LABEL_MAX_CHARS caracteres. Mantido como fallback: é o único
+   padrão que o primeiro PDF de referência usa (não tem a tag oculta da
+   rule 14).
+6. "Gabarito: x" / "Comentário(s):": bloco inteiramente Bold+cor de marca
+   (navy OU magenta — no 2º PDF de referência "Gabarito:" sai navy embora
+   "Comentários:" e o identificador de prova do MESMO documento sejam
+   magenta) que não é o heading "Como cai na prova" → <p><b>texto</b></p>
+   (mesmo tratamento do identificador de prova da regra 3). A cor de
+   exibição em si continua fixa (magenta, `.gabarito-comentario` do CSS) —
+   é uma convenção visual própria do app, não uma reprodução literal da
+   cor de origem (que, como visto, pode nem ser consistente dentro do
+   próprio PDF).
 7. Itálico: span AfyaSans-Italic (ou *-BoldItalic) dentro de um bloco →
    <i>/<b><i> inline.
 8. Continuação entre páginas: quando o PDF quebra um parágrafo/item de
@@ -82,6 +118,23 @@ span a span; ver comentários de cada função para os valores observados):
     esses retângulos (rule fix opcional), in_prova_caixa fica sempre
     False e o texto sai como antes, sem caixa — nunca trava por falta do
     padrão.
+14. Caixa de "conceito matador", padrão NOVO via tag oculta: confirmado no
+    MODELO_BASE_PARA_OUTOMATIZADOR.pdf — a equipe editorial marca o parágrafo
+    de conceito matador com o texto literal "# Importante" (case-insensitive),
+    posicionado como um bloco próprio na página (na prática, sem negrito
+    nem cor de marca — não é um heading nem seria pego pela regra 5). Esse
+    texto NUNCA aparece no resultado (é invisível também no PDF de origem —
+    convenção de automação, não conteúdo editorial). Ao encontrar o bloco
+    da tag: (a) se um retângulo com stroke de cor de marca e fill=None
+    (mesmo mecanismo de _merged_prova_caixa_regions, mas pra bordas em vez
+    de fill — ver _merged_marker_box_regions) contiver o centro vertical do
+    bloco da tag, TODOS os blocos da mesma página cujo centro cair nesse
+    mesmo intervalo viram destaque; (b) se nenhum retângulo bater (caso
+    observado no PDF de referência — a tag aparece sem caixa desenhada ao
+    redor), só o bloco de conteúdo IMEDIATAMENTE seguinte (qualquer tipo)
+    vira destaque, como fallback de escopo mínimo. A regra 5 (bold+":"/
+    "conceito matador" em negrito) continua funcionando à parte, sem
+    tag — é o único padrão que o primeiro PDF de referência usa.
 """
 
 import re
@@ -110,8 +163,12 @@ MAGENTA = "#ce0058"
 HEADING_COLORS = {NAVY, MAGENTA}
 
 # Faixa (em pt) a partir da borda superior/inferior da página onde
-# cabeçalho/rodapé de impressão são procurados (rule 1).
-HEADER_FOOTER_BAND_PT = 50
+# cabeçalho/rodapé de impressão são procurados (rule 1) — alargada de 50
+# pra 60 como margem de segurança extra (a causa raiz real do cabeçalho não
+# detectado no 2º PDF de referência era a cor — ver _is_header_footer_block —
+# mas a posição em si já variava um pouco menos que isso; a folga é
+# defensiva, não estritamente necessária pro caso observado).
+HEADER_FOOTER_BAND_PT = 60
 
 # Texto até o primeiro ":" de um possível rótulo de destaque (rule 5) —
 # "~60" no material de referência de origem; ajustado com folga após
@@ -120,7 +177,24 @@ HEADER_FOOTER_BAND_PT = 50
 # Notificação)", tem 70 caracteres).
 DESTAQUE_LABEL_MAX_CHARS = 90
 
-NUMBERED_HEADING_RE = re.compile(r"^\d+\.\s")
+# Tamanho (pt) de heading — primário pra detecção (rule 2), junto do padrão
+# de texto numérico; cor NÃO entra aqui de propósito (ver módulo docstring).
+# Teto alto o bastante pra cobrir os ~13-15pt observados nos dois PDFs de
+# referência com folga, mas abaixo dos tamanhos "especiais" (INCIDÊNCIA/
+# SUMÁRIO ~32pt, números da página de incidência ~40-50pt) — que de qualquer
+# forma já são descartados por página antes de chegar aqui.
+HEADING_SIZE_MIN = 13.0
+HEADING_SIZE_MAX = 20.0
+
+# Nível do heading = quantidade de segmentos numéricos separados por ponto
+# no prefixo ("1" -> nível 1, "1.1"/"1.2" -> nível 2, "1.2.1" -> nível 3).
+NUMBERED_HEADING_LEVEL_RE = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+\S")
+
+# "Como cai na prova" — com ou sem "!" (o 2º PDF de referência não usa "!").
+COMO_CAI_NA_PROVA_RE = re.compile(r"^como cai na prova!?$")
+
+# Tag oculta de automação (rule 14) — nunca aparece no resultado.
+IMPORTANTE_HIDDEN_TAG_RE = re.compile(r"#\s*importante", re.IGNORECASE)
 
 ICONE_CONCEITO_MATADOR = "ICONE_ConceitoMatador"
 
@@ -183,6 +257,7 @@ class CadernoV2Block:
     content: str = ""
     toc_id: int | None = None
     marker_level: int = 0
+    heading_level: int = 1  # só relevante pra capitulo_titulo — 1="1", 2="1.1", 3="1.2.1" (rule 2)
     incidencia: IncidenciaData | None = None
     in_prova_caixa: bool = False  # rule 13 — dentro da caixa rosa de "Como cai na prova!"
 
@@ -191,10 +266,16 @@ class CadernoV2Block:
 class CadernoV2Structure:
     title: str
     blocks: list[CadernoV2Block] = field(default_factory=list)
-    toc_entries: list[tuple] = field(default_factory=list)  # [(toc_id, text), ...]
+    toc_entries: list[tuple] = field(default_factory=list)  # [(toc_id, text, level), ...]
     original_filename: str = ""
     warnings: list[str] = field(default_factory=list)
     used_font_fallback: bool = False  # AfyaSansPro subset extraído do PDF (sempre True hoje)
+    # Cor REAL detectada no PDF de origem pra heading/"Como cai na prova" (rule
+    # 2/3) — pode ser navy OU magenta dependendo do documento (confirmado
+    # invertido entre os dois PDFs de referência); usada pelo epub_generator
+    # pra gerar um <style> de override no XHTML, em vez de fixar uma cor só.
+    heading_color: str = NAVY
+    como_cai_na_prova_color: str = MAGENTA
 
 
 # ─── Runs inline (bold/itálico) ───────────────────────────────────────────────
@@ -378,8 +459,10 @@ def _block_first_line_marker(block: dict) -> str | None:
 
 def _is_header_footer_block(block: dict, page_height: float) -> bool:
     """Rule 1 — numeração de impressão (nome do capítulo no topo, número da
-    página na base). Bloco de 1 linha, Bold, size~10, color magenta,
-    dentro da faixa de ~50pt do topo OU da base da página."""
+    página na base). Bloco de 1 linha, Bold, size~10, cor de marca (navy OU
+    magenta — confirmado que varia por PDF: o 2º PDF de referência usa navy
+    aqui, o 1º usa magenta), dentro da faixa de ~60pt do topo OU da base da
+    página."""
     lines = block.get("lines", [])
     if len(lines) != 1:
         return False
@@ -388,7 +471,7 @@ def _is_header_footer_block(block: dict, page_height: float) -> bool:
         return False
     if not _is_bold_span(span):
         return False
-    if _color_hex(span.get("color")) != MAGENTA:
+    if _color_hex(span.get("color")) not in HEADING_COLORS:
         return False
     size = span.get("size", 0)
     if not (9.0 <= size <= 11.0):
@@ -399,10 +482,17 @@ def _is_header_footer_block(block: dict, page_height: float) -> bool:
     return near_top or near_bottom
 
 
-def _is_fully_styled(block: dict, color: str, bold_only: bool = True) -> bool:
-    """Todo texto real do bloco é Bold (se bold_only) e da cor dada —
-    usado pra 'Como cai na prova!' / prova-id / Gabarito / Comentário,
-    que são sempre blocos de uma linha inteiramente na cor de destaque."""
+def _is_fully_styled(block: dict, colors: str | set[str], bold_only: bool = True) -> bool:
+    """Todo texto real do bloco é Bold (se bold_only) e tem cor dentro de
+    `colors` (uma cor única ou um conjunto) — usado pra prova-id / Gabarito /
+    Comentário, que são sempre blocos de uma linha inteiramente na cor de
+    destaque. Aceita um CONJUNTO de cores porque, confirmado no 2º PDF de
+    referência, "Gabarito:" pode sair navy enquanto "Comentários:" e o
+    identificador de prova do MESMO documento saem magenta — a cor de
+    exibição final continua fixa (ver rule 6 no módulo docstring), só a
+    detecção precisa aceitar qualquer cor de marca."""
+    if isinstance(colors, str):
+        colors = {colors}
     any_text = False
     for line in block.get("lines", []):
         for span in line.get("spans", []):
@@ -411,34 +501,81 @@ def _is_fully_styled(block: dict, color: str, bold_only: bool = True) -> bool:
             any_text = True
             if bold_only and not _is_bold_span(span):
                 return False
-            if _color_hex(span.get("color")) != color:
+            if _color_hex(span.get("color")) not in colors:
                 return False
     return any_text
 
 
-def _is_numbered_heading(block: dict) -> tuple[bool, str]:
-    """Rule 2 — título de capítulo. Bold, size~15, color navy."""
+def _heading_candidate_span(block: dict) -> dict | None:
+    """Sinal primário comum a heading numerado (rule 2) e subtítulo sem
+    número: Bold + tamanho de heading. Cor é deixada de fora aqui de
+    propósito — cada chamador decide se e como usar cor (rule 2 não
+    exige; _is_subtitulo_candidate exige, como único sinal disponível pra
+    não confundir com um parágrafo qualquer em negrito)."""
     span = _first_real_span(block)
     if span is None:
-        return False, ""
-    if not _is_bold_span(span) or _color_hex(span.get("color")) != NAVY:
-        return False, ""
-    if not (13.5 <= span.get("size", 0) <= 17.0):
-        return False, ""
+        return None
+    if not _is_bold_span(span):
+        return None
+    size = span.get("size", 0)
+    if not (HEADING_SIZE_MIN <= size <= HEADING_SIZE_MAX):
+        return None
+    return span
+
+
+def _numbered_heading_level(text: str) -> int | None:
+    """Nível do heading numerado (rule 2) a partir do PADRÃO DE TEXTO do
+    prefixo — "1" -> 1, "1.1"/"1.2" -> 2, "1.2.1" -> 3 — independente de
+    cor (ver módulo docstring: cor vem invertida em pelo menos um PDF de
+    referência real)."""
+    m = NUMBERED_HEADING_LEVEL_RE.match(text.strip())
+    if not m:
+        return None
+    return m.group(1).count(".") + 1
+
+
+def _is_numbered_heading(block: dict) -> tuple[bool, str, int]:
+    """Rule 2 — título de capítulo/subcapítulo. Bold, size de heading, E
+    texto batendo com o padrão numérico — cor NÃO é requisito (só usada
+    depois, pra estilização, via CadernoV2Structure.heading_color)."""
+    if _heading_candidate_span(block) is None:
+        return False, "", 0
     text = _block_text(block)
-    return True, text
+    level = _numbered_heading_level(text)
+    if level is None:
+        return False, "", 0
+    return True, text, level
 
 
-def _is_como_cai_na_prova(block: dict) -> bool:
-    span = _first_real_span(block)
+def _is_subtitulo_candidate(block: dict) -> bool:
+    """Subtítulo sem número (ex.: "Vigilância epidemiológica", "Referências",
+    frase de fechamento) — Bold + tamanho de heading (rule 2, mesmo sinal
+    primário) SEM prefixo numérico. Diferente do heading numerado, aqui não
+    há padrão de texto reconhecível, então a cor de marca (navy OU magenta)
+    é o único sinal disponível pra não confundir com um parágrafo comum em
+    negrito — mantida como requisito só neste caso."""
+    span = _heading_candidate_span(block)
     if span is None:
         return False
+    return _color_hex(span.get("color")) in HEADING_COLORS
+
+
+def _is_como_cai_na_prova(block: dict) -> tuple[bool, str]:
+    """Rule 3 — "Como cai na prova", com ou sem "!". Bold + size >= 12 +
+    padrão de texto — cor NÃO é requisito (confirmado no 2º PDF de
+    referência: sai navy, não magenta). Retorna (bate, cor real detectada)
+    pra estilização via CadernoV2Structure.como_cai_na_prova_color."""
+    span = _first_real_span(block)
+    if span is None:
+        return False, ""
+    if not _is_bold_span(span):
+        return False, ""
+    if span.get("size", 0) < 12.0:
+        return False, ""
     text = _block_text(block)
-    return (
-        _is_bold_span(span)
-        and _color_hex(span.get("color")) == MAGENTA
-        and _strip_accents_lower(text).strip() == "como cai na prova!"
-    )
+    if not COMO_CAI_NA_PROVA_RE.match(_strip_accents_lower(text).strip()):
+        return False, ""
+    return True, _color_hex(span.get("color"))
 
 
 # ─── Rule 13 — caixa rosa de "Como cai na prova!" ────────────────────────────
@@ -494,6 +631,83 @@ def _block_in_prova_caixa(block: dict, regions: list[tuple[float, float]]) -> bo
     y0, y1 = block["bbox"][1], block["bbox"][3]
     center = (y0 + y1) / 2
     return any(ry0 - PROVA_CAIXA_CENTER_TOLERANCE_PT <= center <= ry1 + PROVA_CAIXA_CENTER_TOLERANCE_PT for ry0, ry1 in regions)
+
+
+# ─── Rule 14 — caixa de "conceito matador" via tag oculta "# Importante" ─────
+
+# Cor de stroke (borda) das caixas de conceito matador — mesmas duas cores de
+# marca usadas em todo o resto do template (navy no PDF de referência
+# original, confirmado via page.get_drawings() no MODELO_BASE_PARA_
+# OUTOMATIZADOR.pdf). fill=None (só borda, sem preenchimento) é o que
+# diferencia essas caixas das caixas rosa-preenchidas da rule 13.
+MARKER_BOX_STROKE_COLORS = [
+    (0.0941, 0.1294, 0.2627),  # navy #182143
+    (0.8078, 0.0, 0.3451),     # magenta #ce0058
+]
+MARKER_BOX_COLOR_TOLERANCE = 0.03
+MARKER_BOX_MAX_STROKE_WIDTH = 2.0
+
+# Intervalos verticais consecutivos (mesma cor de stroke) mais próximos que
+# isso são tratados como a MESMA caixa visual (cantos arredondados podem
+# desenhar a borda em vários segmentos sobrepostos — mesmo raciocínio da
+# rule 13/PROVA_CAIXA_MERGE_GAP_PT).
+MARKER_BOX_MERGE_GAP_PT = 1.0
+
+MARKER_BOX_CENTER_TOLERANCE_PT = 2.0
+
+
+def _is_marker_box_stroke(color, fill, width) -> bool:
+    if fill is not None:
+        return False
+    if not color or len(color) < 3:
+        return False
+    if width is not None and width > MARKER_BOX_MAX_STROKE_WIDTH:
+        return False
+    return any(
+        all(abs(color[i] - c[i]) < MARKER_BOX_COLOR_TOLERANCE for i in range(3))
+        for c in MARKER_BOX_STROKE_COLORS
+    )
+
+
+def _merged_marker_box_regions(page: "fitz.Page") -> list[tuple[float, float]]:
+    """Retângulos de borda fina (cor de marca, fill=None) da página,
+    mesclados em intervalos verticais — mesmo mecanismo de
+    _merged_prova_caixa_regions, mas pra stroke em vez de fill. Usado só
+    como sinal OPCIONAL de escopo pra rule 14: se nenhum retângulo bater
+    (caso observado no PDF de referência, onde a tag aparece sem caixa
+    desenhada ao redor), o chamador cai pro fallback de escopo mínimo
+    (só o bloco seguinte) — nunca trava por falta do padrão."""
+    intervals = []
+    for d in page.get_drawings():
+        if d.get("type") != "s":
+            continue
+        if _is_marker_box_stroke(d.get("color"), d.get("fill"), d.get("width")) and d.get("rect") is not None:
+            r = d["rect"]
+            intervals.append((r.y0, r.y1))
+    intervals.sort()
+    merged: list[list[float]] = []
+    for y0, y1 in intervals:
+        if merged and y0 <= merged[-1][1] + MARKER_BOX_MERGE_GAP_PT:
+            merged[-1][1] = max(merged[-1][1], y1)
+        else:
+            merged.append([y0, y1])
+    return [(y0, y1) for y0, y1 in merged]
+
+
+def _region_containing_block(block: dict, regions: list[tuple[float, float]]) -> tuple[float, float] | None:
+    y0, y1 = block["bbox"][1], block["bbox"][3]
+    center = (y0 + y1) / 2
+    for ry0, ry1 in regions:
+        if ry0 - MARKER_BOX_CENTER_TOLERANCE_PT <= center <= ry1 + MARKER_BOX_CENTER_TOLERANCE_PT:
+            return (ry0, ry1)
+    return None
+
+
+def _contains_importante_tag(block: dict) -> bool:
+    """Rule 14 — detecta a tag oculta de automação em qualquer lugar do
+    texto do bloco (normalmente o bloco inteiro é só a tag, mas o regex
+    busca a substring pra não depender disso)."""
+    return bool(IMPORTANTE_HIDDEN_TAG_RE.search(_block_text(block)))
 
 
 def _destaque_label_len(block: dict) -> int | None:
@@ -644,6 +858,18 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     last_block_page: int | None = None
     open_block_ref: CadernoV2Block | None = None  # último bloco de conteúdo emitido, pra continuação entre páginas
 
+    # Cor REAL detectada na 1ª ocorrência de heading / "Como cai na prova" —
+    # usada pro <style> de override no XHTML gerado (ver CadernoV2Structure).
+    heading_color_detected: str | None = None
+    como_prova_color_detected: str | None = None
+
+    # Rule 14 — escopo pendente de destaque via tag oculta "# Importante":
+    # ("region", (y0, y1)) enquanto o centro do bloco cair nesse intervalo,
+    # ("next_one",) só pro bloco seguinte (fallback quando não há caixa
+    # desenhada), ou None fora de escopo. Resetado a cada página (a região
+    # é sempre local à página, e "next_one" não deve vazar entre páginas).
+    pending_importante_scope: tuple | None = None
+
     total_pages = len(doc)
 
     for page_index, page in enumerate(doc):
@@ -679,6 +905,8 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
 
         content_blocks = [b for b in page_dict["blocks"] if b.get("type") == 0]
         prova_caixa_regions = _merged_prova_caixa_regions(page)
+        marker_box_regions = _merged_marker_box_regions(page)
+        pending_importante_scope = None  # região/next_one não atravessa página
 
         for block in content_blocks:
             if not block.get("lines"):
@@ -693,6 +921,35 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
 
             marker = _block_first_line_marker(block)
 
+            # Regra 14 — tag oculta "# Importante": o bloco da tag nunca
+            # aparece no resultado (nem conta como conteúdo pra continuação
+            # entre páginas — mesmo tratamento de cabeçalho/rodapé).
+            if _contains_importante_tag(block):
+                region = _region_containing_block(block, marker_box_regions)
+                pending_importante_scope = ("region", region) if region is not None else ("next_one",)
+                continue
+
+            # Regra 14 (continuação) — bloco(s) dentro do escopo pendente da
+            # tag viram destaque, independente de que tipo seriam por conta
+            # própria (heading/prova/etc. nunca aparecem logo após a tag no
+            # padrão observado, mas a checagem de escopo tem prioridade
+            # mesmo assim, pra cobrir o caso "region" corretamente).
+            if pending_importante_scope is not None:
+                if pending_importante_scope[0] == "region":
+                    y0, y1 = pending_importante_scope[1]
+                    center = (block["bbox"][1] + block["bbox"][3]) / 2
+                    still_in_region = y0 - MARKER_BOX_CENTER_TOLERANCE_PT <= center <= y1 + MARKER_BOX_CENTER_TOLERANCE_PT
+                    if not still_in_region:
+                        pending_importante_scope = None
+                if pending_importante_scope is not None:
+                    new_block = CadernoV2Block("destaque", content=_block_html(block))
+                    blocks.append(new_block)
+                    open_block_ref = new_block
+                    last_block_page = page_num
+                    if pending_importante_scope[0] == "next_one":
+                        pending_importante_scope = None
+                    continue
+
             # Regra 8 — continuação de parágrafo/item de lista quebrado
             # entre páginas: bloco sem marcador, cuja página difere da do
             # último bloco de conteúdo emitido, e que não bate com nenhum
@@ -704,8 +961,9 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 and last_block_page is not None
                 and page_num != last_block_page
                 and not _is_numbered_heading(block)[0]
-                and not _is_como_cai_na_prova(block)
-                and not _is_fully_styled(block, MAGENTA)
+                and not _is_subtitulo_candidate(block)
+                and not _is_como_cai_na_prova(block)[0]
+                and not _is_fully_styled(block, HEADING_COLORS)
                 and not _is_destaque(block)
                 and not _LETTERED_OPTION_RE.match(text_plain)
             )
@@ -737,31 +995,53 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 open_block_ref = new_block
                 continue
 
-            is_numbered, heading_text = _is_numbered_heading(block)
+            is_numbered, heading_text, heading_level = _is_numbered_heading(block)
             if is_numbered:
-                if NUMBERED_HEADING_RE.match(heading_text):
-                    toc_counter += 1
-                    new_block = CadernoV2Block("capitulo_titulo", content=heading_text, toc_id=toc_counter)
-                    blocks.append(new_block)
-                    toc_entries.append((toc_counter, heading_text))
-                else:
-                    new_block = CadernoV2Block("subtitulo", content=heading_text)
-                    blocks.append(new_block)
+                if heading_color_detected is None:
+                    heading_color_detected = _color_hex(_first_real_span(block).get("color"))
+                toc_counter += 1
+                new_block = CadernoV2Block(
+                    "capitulo_titulo",
+                    content=heading_text,
+                    toc_id=toc_counter,
+                    heading_level=heading_level,
+                )
+                blocks.append(new_block)
+                toc_entries.append((toc_counter, heading_text, heading_level))
                 open_block_ref = new_block
                 continue
 
-            if _is_como_cai_na_prova(block):
+            # "Como cai na prova" checado ANTES do subtítulo genérico: os dois
+            # sinais primários se sobrepõem (Bold + tamanho de heading + cor
+            # de marca, sem número) — "Como cai na prova" é o caso mais
+            # específico (padrão de texto próprio) e tem que vencer, senão
+            # cairia sempre em "subtitulo" antes de chegar aqui.
+            is_prova, prova_color = _is_como_cai_na_prova(block)
+            if is_prova:
+                if como_prova_color_detected is None:
+                    como_prova_color_detected = prova_color
                 new_block = CadernoV2Block("como_cai_na_prova", content=_block_text(block))
                 blocks.append(new_block)
                 open_block_ref = new_block
                 continue
 
-            if _is_fully_styled(block, MAGENTA):
+            if _is_subtitulo_candidate(block):
+                if heading_color_detected is None:
+                    heading_color_detected = _color_hex(_first_real_span(block).get("color"))
+                new_block = CadernoV2Block("subtitulo", content=text_plain)
+                blocks.append(new_block)
+                open_block_ref = new_block
+                continue
+
+            if _is_fully_styled(block, HEADING_COLORS):
                 # Regras 3 (identificador de prova) e 6 (Gabarito/Comentário) —
                 # mesmo tratamento visual: <p><b>texto</b></p>. Regra 13 — o
                 # identificador de prova cai dentro da caixa rosa, "Gabarito:"
                 # nunca cai (a checagem geométrica distingue os dois sem
-                # precisar olhar o texto).
+                # precisar olhar o texto). Aceita navy OU magenta — confirmado
+                # no 2º PDF de referência que "Gabarito:" pode sair navy
+                # mesmo com "Comentários:"/identificador em magenta no mesmo
+                # documento; a cor de exibição final continua fixa (CSS).
                 new_block = CadernoV2Block(
                     "gabarito_comentario",
                     content=_block_html(block),
@@ -820,4 +1100,6 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         original_filename=filename,
         warnings=warnings,
         used_font_fallback=True,
+        heading_color=heading_color_detected or NAVY,
+        como_cai_na_prova_color=como_prova_color_detected or MAGENTA,
     )

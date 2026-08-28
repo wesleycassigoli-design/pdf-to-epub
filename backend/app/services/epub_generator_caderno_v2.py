@@ -115,6 +115,19 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
     lines.append('<head>')
     lines.append(f'  <title>{_escape_xml(structure.title)}</title>')
     lines.append('  <link href="../Styles/brand_caderno_v2.css" type="text/css" rel="stylesheet"/>')
+    # Override de cor pra heading/"Como cai na prova" — a cor REAL detectada
+    # no PDF de origem (navy OU magenta, confirmado invertido entre PDFs de
+    # referência reais — ver pdf_processor_caderno_v2.py), não um valor fixo.
+    # brand_caderno_v2.css mantém navy/magenta como fallback padrão; este
+    # <style>, depois do <link> no <head>, tem prioridade (mesma
+    # especificidade, ordem de fonte decide).
+    lines.append('  <style>')
+    lines.append(
+        f'  h2, h3[id^="sigil_toc_id_"], h4[id^="sigil_toc_id_"], '
+        f'h3.sigil_not_in_toc:not(.como-cai-na-prova) {{ color: {structure.heading_color}; }}'
+    )
+    lines.append(f'  h3.como-cai-na-prova {{ color: {structure.como_cai_na_prova_color}; }}')
+    lines.append('  </style>')
     lines.append('</head>')
     lines.append('<body>')
 
@@ -166,7 +179,11 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
             lines.append(_render_incidencia(block, edit_counter))
 
         elif block.block_type == "capitulo_titulo":
-            lines.append(f'<h2 id="sigil_toc_id_{block.toc_id}" data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(block.content)}</h2>')
+            # Nível 1 ("1") -> h2, nível 2 ("1.1") -> h3, nível 3+ ("1.2.1")
+            # -> h4 — todos com toc_id (aparecem no sumário gerado e no
+            # toc.ncx, diferente de "subtitulo" que nunca tem toc_id).
+            tag = {1: "h2", 2: "h3"}.get(block.heading_level, "h4")
+            lines.append(f'<{tag} id="sigil_toc_id_{block.toc_id}" data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(block.content)}</{tag}>')
 
         elif block.block_type == "subtitulo":
             lines.append(f'<h3 class="sigil_not_in_toc" data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(block.content)}</h3>')
@@ -224,8 +241,11 @@ def _build_sumario_xhtml(structure: CadernoV2Structure) -> str:
     lines.append('<body>')
     lines.append('<h1 class="sumario-titulo">SUMÁRIO</h1>')
     lines.append('<ul class="sumario-lista">')
-    for toc_id, text in structure.toc_entries:
-        lines.append(f'<li><a href="{_BODY_XHTML}#sigil_toc_id_{toc_id}">{_escape_xml(text)}</a></li>')
+    for toc_id, text, level in structure.toc_entries:
+        # Nível 1 sem classe extra (indentação padrão); 2/3+ recebem
+        # recuo crescente via CSS (.sumario-nivel2/.sumario-nivel3).
+        li_class = f' class="sumario-nivel{min(level, 3)}"' if level > 1 else ""
+        lines.append(f'<li{li_class}><a href="{_BODY_XHTML}#sigil_toc_id_{toc_id}">{_escape_xml(text)}</a></li>')
     lines.append('</ul>')
     lines.append('</body>')
     lines.append('</html>')
@@ -278,7 +298,10 @@ def _make_toc_ncx(book_id: str, title: str, toc_entries: list[tuple]) -> str:
       <content src="Text/{_SUMARIO_XHTML}"/>
     </navPoint>"""]
 
-    for order, (toc_id, text) in enumerate(toc_entries, start=2):
+    # Nível não afeta a estrutura do navMap (fica plano, mais simples de
+    # navegar) — o próprio texto já carrega a hierarquia via numeração
+    # ("1.1", "1.2.1"), suficiente pra leitura em qualquer e-reader.
+    for order, (toc_id, text, _level) in enumerate(toc_entries, start=2):
         points.append(f"""    <navPoint id="navPoint-{order}" playOrder="{order}">
       <navLabel>
         <text>{_escape_xml(text)}</text>
