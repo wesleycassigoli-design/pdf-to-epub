@@ -150,6 +150,16 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     seguinte de qualquer forma, mesmo quando não bate — só se aplica UMA
     vez por heading. As regras 5 e 14 continuam funcionando à parte, sem
     depender de vir logo após um heading — são 3 rotas de detecção agora.
+16. Tabela ("Quadro N"): grade detectada via page.find_tables() (PyMuPDF —
+    linhas retas desenhadas formando um grid). Cada bloco de texto cuja
+    posição cai dentro da bbox de uma tabela detectada NUNCA é processado
+    como parágrafo solto (rule 12/fallback) — a tabela inteira já vem
+    extraída estruturada (1ª linha = cabeçalho, demais = corpo) do
+    page.find_tables(), então só o PRIMEIRO bloco de célula encontrado
+    (em ordem de leitura) dispara a emissão do bloco "table"; os demais
+    blocos de célula da mesma tabela são silenciosamente pulados (já
+    fazem parte do "table" emitido). A legenda ("Quadro N – ...") fica
+    fora da bbox da tabela — não é afetada, continua pelo fallback normal.
 """
 
 import re
@@ -267,7 +277,8 @@ class IncidenciaData:
 @dataclass
 class CadernoV2Block:
     # capitulo_titulo | subtitulo | como_cai_na_prova | prova_label |
-    # gabarito_comentario | destaque | list_item | paragraph | incidencia | hr
+    # gabarito_comentario | destaque | list_item | paragraph | incidencia | hr |
+    # table
     block_type: str
     content: str = ""
     toc_id: int | None = None
@@ -275,6 +286,8 @@ class CadernoV2Block:
     heading_level: int = 1  # só relevante pra capitulo_titulo — 1="1", 2="1.1", 3="1.2.1" (rule 2)
     incidencia: IncidenciaData | None = None
     in_prova_caixa: bool = False  # rule 13 — dentro da caixa rosa de "Como cai na prova!"
+    table_header: list[str] | None = None  # só "table" (rule 16) — 1ª linha da grade
+    table_rows: list[list[str]] | None = None  # só "table" (rule 16) — linhas de corpo
 
 
 @dataclass
@@ -882,6 +895,55 @@ def _extract_incidencia(page_dict: dict) -> IncidenciaData:
     return IncidenciaData(intro=intro, items=items)
 
 
+# ─── Rule 16 — tabelas ("Quadro N") via page.find_tables() ──────────────────
+
+# Folga (pt) na checagem de contenção do centro de um bloco de célula dentro
+# da bbox da tabela detectada — a bbox do find_tables() é a grade desenhada
+# em si; o texto de cada célula pode raspar a borda por causa do padding.
+TABLE_CONTAINMENT_TOLERANCE_PT = 2.0
+
+
+def _extract_page_tables(page: "fitz.Page") -> list[dict]:
+    """Tabelas da página via page.find_tables() (PyMuPDF) — grade de linhas
+    retas desenhadas. Cada entrada retornada tem "bbox" (da grade), "header"
+    (1ª linha) e "rows" (linhas de corpo), já como texto puro (strip'ado,
+    None virando ""). Nunca trava a conversão: PDF sem tabela retorna lista
+    vazia; find_tables() em si é best-effort do PyMuPDF."""
+    infos: list[dict] = []
+    try:
+        finder = page.find_tables()
+    except Exception:
+        return infos
+    for tab in finder.tables:
+        if tab.row_count < 1 or tab.col_count < 1:
+            continue
+        raw_rows = tab.extract()
+        if not raw_rows:
+            continue
+        if tab.header.external:
+            header = [(c or "").strip() for c in tab.header.names]
+            body_rows = raw_rows
+        else:
+            header = [(c or "").strip() for c in raw_rows[0]]
+            body_rows = raw_rows[1:]
+        body_rows = [[(c or "").strip() for c in row] for row in body_rows]
+        infos.append({"bbox": tuple(tab.bbox), "header": header, "rows": body_rows})
+    return infos
+
+
+def _table_index_for_block(block: dict, page_tables: list[dict]) -> int | None:
+    """Índice da tabela (em page_tables) cuja bbox contém o centro do
+    bloco, ou None se o bloco não pertence a nenhuma tabela detectada."""
+    x0, y0, x1, y1 = block["bbox"]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for i, info in enumerate(page_tables):
+        tx0, ty0, tx1, ty1 = info["bbox"]
+        if (tx0 - TABLE_CONTAINMENT_TOLERANCE_PT) <= cx <= (tx1 + TABLE_CONTAINMENT_TOLERANCE_PT) and \
+           (ty0 - TABLE_CONTAINMENT_TOLERANCE_PT) <= cy <= (ty1 + TABLE_CONTAINMENT_TOLERANCE_PT):
+            return i
+    return None
+
+
 # ─── Processador principal ───────────────────────────────────────────────────
 
 def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> CadernoV2Structure:
@@ -957,8 +1019,31 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         pending_importante_scope = None  # região/next_one não atravessa página
         heading_pending_box_check = False  # idem — não atravessa página
 
+        # Rule 16 — tabelas da página, detectadas uma vez por página (não
+        # depende de nenhum outro estado por bloco).
+        page_tables = _extract_page_tables(page)
+        tables_emitted = [False] * len(page_tables)
+
         for block in content_blocks:
             if not block.get("lines"):
+                continue
+
+            # Regra 16 — bloco de célula de tabela: nunca processado como
+            # parágrafo solto. Só o 1º bloco de célula encontrado (em ordem
+            # de leitura) emite o "table" inteiro (já extraído estruturado);
+            # os demais blocos da mesma tabela são pulados em silêncio.
+            table_idx = _table_index_for_block(block, page_tables)
+            if table_idx is not None:
+                if not tables_emitted[table_idx]:
+                    tinfo = page_tables[table_idx]
+                    new_block = CadernoV2Block(
+                        "table", table_header=tinfo["header"], table_rows=tinfo["rows"]
+                    )
+                    blocks.append(new_block)
+                    open_block_ref = new_block
+                    last_block_page = page_num
+                    tables_emitted[table_idx] = True
+                heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma tabela
                 continue
 
             if _is_header_footer_block(block, page_height):

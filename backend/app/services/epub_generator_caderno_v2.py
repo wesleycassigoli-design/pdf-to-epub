@@ -217,6 +217,24 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
         elif block.block_type == "paragraph":
             lines.append(f'<p data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>')
 
+        elif block.block_type == "table":
+            lines.append('<table class="quadro">')
+            if block.table_header:
+                lines.append('<thead>')
+                lines.append('<tr>' + "".join(
+                    f'<th data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(cell)}</th>'
+                    for cell in block.table_header
+                ) + '</tr>')
+                lines.append('</thead>')
+            lines.append('<tbody>')
+            for row in (block.table_rows or []):
+                lines.append('<tr>' + "".join(
+                    f'<td data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(cell)}</td>'
+                    for cell in row
+                ) + '</tr>')
+            lines.append('</tbody>')
+            lines.append('</table>')
+
     close_lists_to(0)
     if prova_caixa_open:
         lines.append('</div>')

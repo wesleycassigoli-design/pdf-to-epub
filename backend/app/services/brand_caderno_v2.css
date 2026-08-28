@@ -229,6 +229,35 @@ margin-bottom: 0;
 }
 
 
+/* TABELAS (Quadro N) --------------------------------- */
+
+table.quadro {
+border-collapse: collapse;
+width: 100%;
+margin-bottom: 1.2em;
+}
+
+table.quadro th,
+table.quadro td {
+border: 1px solid #ce0058;
+padding: 0.5em 0.7em;
+font-family: "AfyaSans-Regular";
+color: #333333;
+font-size: 13px;
+text-align: left;
+}
+
+table.quadro thead th {
+background-color: #ce0058;
+color: #ffffff;
+font-family: "AfyaSans-Bold";
+}
+
+table.quadro tbody tr:nth-child(even) {
+background-color: #fcf2f7;
+}
+
+
 /* GABARITO / COMENTÁRIO / IDENTIFICADOR DE PROVA -------------- */
 
 p.gabarito-comentario {
