@@ -135,6 +135,21 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     vira destaque, como fallback de escopo mínimo. A regra 5 (bold+":"/
     "conceito matador" em negrito) continua funcionando à parte, sem
     tag — é o único padrão que o primeiro PDF de referência usa.
+15. Caixa de "conceito matador", TERCEIRO padrão (sem negrito, sem ":",
+    sem tag oculta): frase-definição curta posicionada IMEDIATAMENTE
+    abaixo de um heading numerado (rule 2) — ex. "Proporção de acertos em
+    geral." logo após "4. Acurácia". Visualmente contida numa caixa
+    desenhada na página (fill OU stroke — o estilo mudou de preenchido
+    pra borda fina em 2026-08-27, ver rule 5/CSS .destaque, então as duas
+    variantes contam aqui, sem restrição de cor: _merged_generic_box_regions).
+    Detecção: ao emitir um heading numerado, marca um "próximo bloco
+    pendente"; se esse bloco imediatamente seguinte (mesma página) não é
+    ele mesmo um heading/subtítulo/"como cai na prova"/bloco totalmente
+    estilizado (rule 3/6) e cai dentro de alguma caixa desenhada, vira
+    destaque. O flag é consumido (resetado) neste bloco imediatamente
+    seguinte de qualquer forma, mesmo quando não bate — só se aplica UMA
+    vez por heading. As regras 5 e 14 continuam funcionando à parte, sem
+    depender de vir logo após um heading — são 3 rotas de detecção agora.
 """
 
 import re
@@ -703,6 +718,33 @@ def _region_containing_block(block: dict, regions: list[tuple[float, float]]) ->
     return None
 
 
+# ─── Rule 15 — frase-definição curta logo abaixo de um heading numerado ──────
+
+def _merged_generic_box_regions(page: "fitz.Page") -> list[tuple[float, float]]:
+    """Caixas desenhadas na página (preenchidas OU só borda), SEM restrição
+    de cor — diferente de _merged_prova_caixa_regions (só fill rosa) e
+    _merged_marker_box_regions (só stroke de cor de marca). Usada só pela
+    rule 15, escopo estreito o bastante (só o bloco imediatamente seguinte
+    a um heading numerado) pra não se preocupar com falsos positivos de
+    elementos decorativos não relacionados na mesma página."""
+    intervals = []
+    for d in page.get_drawings():
+        rect = d.get("rect")
+        if rect is None:
+            continue
+        if d.get("fill") is None and d.get("color") is None:
+            continue
+        intervals.append((rect.y0, rect.y1))
+    intervals.sort()
+    merged: list[list[float]] = []
+    for y0, y1 in intervals:
+        if merged and y0 <= merged[-1][1] + PROVA_CAIXA_MERGE_GAP_PT:
+            merged[-1][1] = max(merged[-1][1], y1)
+        else:
+            merged.append([y0, y1])
+    return [(y0, y1) for y0, y1 in merged]
+
+
 def _contains_importante_tag(block: dict) -> bool:
     """Rule 14 — detecta a tag oculta de automação em qualquer lugar do
     texto do bloco (normalmente o bloco inteiro é só a tag, mas o regex
@@ -870,6 +912,11 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     # é sempre local à página, e "next_one" não deve vazar entre páginas).
     pending_importante_scope: tuple | None = None
 
+    # Rule 15 — True logo após emitir um heading numerado, consumido
+    # (resetado) no bloco de conteúdo IMEDIATAMENTE seguinte, dentro da
+    # mesma página, independente do resultado (só se aplica uma vez).
+    heading_pending_box_check = False
+
     total_pages = len(doc)
 
     for page_index, page in enumerate(doc):
@@ -906,7 +953,9 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         content_blocks = [b for b in page_dict["blocks"] if b.get("type") == 0]
         prova_caixa_regions = _merged_prova_caixa_regions(page)
         marker_box_regions = _merged_marker_box_regions(page)
+        generic_box_regions = _merged_generic_box_regions(page)
         pending_importante_scope = None  # região/next_one não atravessa página
+        heading_pending_box_check = False  # idem — não atravessa página
 
         for block in content_blocks:
             if not block.get("lines"):
@@ -927,6 +976,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             if _contains_importante_tag(block):
                 region = _region_containing_block(block, marker_box_regions)
                 pending_importante_scope = ("region", region) if region is not None else ("next_one",)
+                heading_pending_box_check = False  # rule 15 não deve vazar pra depois da tag/regiao da rule 14
                 continue
 
             # Regra 14 (continuação) — bloco(s) dentro do escopo pendente da
@@ -946,8 +996,30 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     blocks.append(new_block)
                     open_block_ref = new_block
                     last_block_page = page_num
+                    heading_pending_box_check = False  # idem — não vaza pra depois da região
                     if pending_importante_scope[0] == "next_one":
                         pending_importante_scope = None
+                    continue
+
+            # Regra 15 — frase-definição curta logo abaixo de um heading
+            # numerado, dentro de uma caixa desenhada (fill OU stroke,
+            # qualquer cor). Só se aplica ao bloco IMEDIATAMENTE seguinte
+            # ao heading — o flag é consumido aqui de qualquer forma,
+            # mesmo quando os checks de tipo/geometria não batem.
+            if heading_pending_box_check:
+                heading_pending_box_check = False
+                if (
+                    marker is None
+                    and not _is_numbered_heading(block)[0]
+                    and not _is_subtitulo_candidate(block)
+                    and not _is_como_cai_na_prova(block)[0]
+                    and not _is_fully_styled(block, HEADING_COLORS)
+                    and _block_in_prova_caixa(block, generic_box_regions)
+                ):
+                    new_block = CadernoV2Block("destaque", content=_block_html(block))
+                    blocks.append(new_block)
+                    open_block_ref = new_block
+                    last_block_page = page_num
                     continue
 
             # Regra 8 — continuação de parágrafo/item de lista quebrado
@@ -1009,6 +1081,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 blocks.append(new_block)
                 toc_entries.append((toc_counter, heading_text, heading_level))
                 open_block_ref = new_block
+                heading_pending_box_check = True
                 continue
 
             # "Como cai na prova" checado ANTES do subtítulo genérico: os dois
