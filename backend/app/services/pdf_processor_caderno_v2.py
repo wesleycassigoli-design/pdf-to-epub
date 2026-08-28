@@ -54,9 +54,21 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
    aplicada via <style> embutido (CadernoV2Structure.como_cai_na_prova_color).
    O bloco imediatamente seguinte, se inteiramente Bold+cor de marca
    (ex.: "2023 - HOB"), é o identificador da prova → <p><b>texto</b></p>.
-4. Bullets: bloco cuja 1ª linha é só o marcador "•" (nível 0) ou "◦" (nível
-   1, fonte pode ser ArialMT) → <li>, nível pelo glifo do marcador (não pela
-   indentação, que varia).
+4. Bullets: bloco cuja 1ª linha é só o marcador "•" (nível 0, sempre) ou "◦"
+   (fonte pode ser ArialMT) → <li>. "•" é sempre nível 0. "◦" pode
+   representar os níveis 1, 2 OU 3 (mesmo glifo nos 3 — só muda o recuo no
+   PDF de origem), então PRECISA usar indentação aqui (x0 do bloco) — a
+   distinção •/◦ em si continua pelo glifo, nunca pela indentação; só a
+   subdivisão DENTRO da família "◦" depende de indentação, por não haver
+   outro sinal disponível. Nível calculado por
+   _circle_bullet_level(): agrupa x0 em até 3 "baldes" (CIRCLE_BULLET_
+   MAX_DEPTH) por LISTA CONTÍGUA (reseta quando um bloco não-list_item é
+   emitido entre dois bullets — mesmo critério que o epub_generator usa
+   pra fechar a pilha de <ul>), com tolerância CIRCLE_BULLET_INDENT_
+   TOLERANCE_PT pra absorver pequenas variações de kerning/arredondamento
+   do PDF. PDF com só 2 níveis no total (caso mais comum, confirmado nos
+   PDFs de referência) nunca cria um 2º/3º balde — todo "◦" fica nível 1,
+   sem regressão.
 5. Caixa de destaque ("conceito matador"), padrão ANTIGO (sem tag oculta —
    ver rule 14 pro padrão novo): bloco (que NÃO é bullet) cujo PRIMEIRO
    span é Bold e cuja cor NÃO é uma das cores de heading (navy #182143 /
@@ -513,6 +525,42 @@ def _block_first_line_marker(block: dict) -> str | None:
     if text in ("•", "◦"):
         return text
     return None
+
+
+# Tolerância (pt) pra agrupar bullets "◦" na mesma "coluna" de indentação —
+# diferenças menores que isso são a mesma coluna visual (kerning/
+# arredondamento do PDF); maiores indicam um nível mais profundo dentro da
+# lista contígua atual (rule 4 estendida — 4 níveis de bullet).
+CIRCLE_BULLET_INDENT_TOLERANCE_PT = 6.0
+
+# "◦" pode representar no máximo 3 níveis dentro da própria família (níveis
+# globais 1, 2, 3 — "•" é sempre o nível global 0) — 4 níveis de bullet no
+# total, conforme o padrão editorial do template.
+CIRCLE_BULLET_MAX_DEPTH = 3
+
+
+def _circle_bullet_level(x0: float, buckets: list[float]) -> int:
+    """Nível (1, 2 ou 3) de um marcador "◦" dentro da LISTA CONTÍGUA atual,
+    por indentação relativa (x0 do bloco) — os 3 níveis usam o mesmo glifo,
+    diferindo só no recuo, então não há outro sinal disponível pra
+    distingui-los. `buckets` é o estado mutável (compartilhado, mutado
+    in-place) da lista contígua atual: cada posição é o x0 de referência já
+    visto pra um nível; resetado pelo chamador quando a lista contígua
+    quebra. Nunca trava: indentação incomum (nem bate num balde existente
+    nem é claramente mais profunda) cai no balde mais próximo, em vez de
+    perder o item ou lançar exceção."""
+    for i, bucket_x0 in enumerate(buckets):
+        if abs(x0 - bucket_x0) <= CIRCLE_BULLET_INDENT_TOLERANCE_PT:
+            return i + 1
+    is_deeper = not buckets or x0 > buckets[-1] + CIRCLE_BULLET_INDENT_TOLERANCE_PT
+    if is_deeper and len(buckets) < CIRCLE_BULLET_MAX_DEPTH:
+        buckets.append(x0)
+        return len(buckets)
+    if buckets:
+        closest_idx = min(range(len(buckets)), key=lambda i: abs(x0 - buckets[i]))
+        return closest_idx + 1
+    buckets.append(x0)
+    return 1
 
 
 def _is_header_footer_block(block: dict, page_height: float) -> bool:
@@ -1184,6 +1232,12 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     images: list[CadernoV2Image] = []
     image_counter = [0]
 
+    # Rule 4 (estendida) — "baldes" de indentação da família "◦" (níveis 1/2/3)
+    # da LISTA CONTÍGUA atual. Resetado (ver abaixo) sempre que um bloco
+    # não-list_item é emitido, atravessa páginas livremente (mesmo item de
+    # lista pode continuar após quebra de página — rule 8).
+    circle_bullet_buckets: list[float] = []
+
     last_block_page: int | None = None
     open_block_ref: CadernoV2Block | None = None  # último bloco de conteúdo emitido, pra continuação entre páginas
 
@@ -1421,7 +1475,12 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             last_block_page = page_num
 
             if marker is not None:
-                level = 0 if marker == "•" else 1
+                if not blocks or blocks[-1].block_type != "list_item":
+                    circle_bullet_buckets = []  # lista contígua quebrou — reinicia os baldes
+                if marker == "•":
+                    level = 0
+                else:
+                    level = _circle_bullet_level(block["bbox"][0], circle_bullet_buckets)
                 html = _block_html(block, skip_first_line=True)
                 new_block = CadernoV2Block("list_item", content=html, marker_level=level)
                 blocks.append(new_block)

@@ -125,6 +125,26 @@ margin-top: 0.3em;
 margin-bottom: 0.3em;
 }
 
+/* Recuo progressivo por nível (4 níveis: 1=●, 2/3/4=○) — cada seletor abaixo
+   é o recuo PRÓPRIO daquele nível de <ul> relativo ao <li> pai (não o total
+   acumulado): como cada <ul> aninhado já herda visualmente o recuo de todos
+   os ancestrais, a soma natural do aninhamento já fecha nos totais visuais
+   pretendidos (nível2 ~1.5em, nível3 ~1.5+1.0=2.5em, nível4
+   ~2.5+1.0=3.5em) sem precisar declarar o valor acumulado aqui. A
+   especificidade maior de cada seletor mais aninhado (3/4 vs. 2 elementos)
+   garante que só o próprio nível usa seu valor, os ancestrais não mudam. */
+ul ul {
+margin-left: 1.5em;
+}
+
+ul ul ul {
+margin-left: 1em;
+}
+
+ul ul ul ul {
+margin-left: 1em;
+}
+
 li {
 font-family: "AfyaSans-Regular";
 color: #333333;
@@ -142,6 +162,8 @@ left: 0;
 font-family: "AfyaSans-Regular";
 }
 
+/* Níveis 2/3/4 (qualquer <li> dentro de 1+ <ul> aninhado) — mesmo glifo
+   vazado nos 3, cor já herdada de li::before (magenta) sem repetir aqui. */
 ul ul li::before {
 content: "◦";
 }
