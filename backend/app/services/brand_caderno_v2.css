@@ -157,15 +157,17 @@ content: "◦";
 background: transparent;
 border: 1px solid #ce0058;
 border-radius: 6px;
-padding: 0.8em 1em 0.8em 1em;
+padding: 1em 1.2em;
 margin-bottom: 1.2em;
 overflow: auto;
 }
 
+/* 56px — aumentado de 28px (2026-08-28): no tamanho anterior o ícone ficava
+   pequeno demais perto do texto ao redor, confirmado por screenshot real. */
 .destaque .icone img {
 float: left;
-width: 28px;
-margin-right: 10px;
+width: 56px;
+margin-right: 14px;
 margin-top: 2px;
 }
 
@@ -182,13 +184,22 @@ margin-bottom: 0;
 .prova-header {
 display: flex;
 align-items: center;
-gap: 10px;
+gap: 14px;
 margin-top: 1.4em;
 margin-bottom: 0.6em;
 }
 
+/* 76px, não 56px como o ícone de conceito matador: o PNG oficial de
+   ICONE_ComoCaiNaProva.png tem bem mais espaço em branco ao redor do
+   desenho (glifo ocupa ~70-85% do canvas, contra ~94% no de conceito
+   matador) — em width igual, o desenho ficava visivelmente menor. 76px
+   deixa o glifo visível com peso visual equivalente ao ícone de conceito
+   matador (mesma altura efetiva de desenho, medida por inspeção de pixel —
+   ambos ~52-54px de glifo visível, mesmo a caixa do ícone em si sendo mais
+   alta aqui por causa da margem interna do PNG). Escalado 2026-08-28 junto
+   com o de conceito matador (28px -> 56px), mantendo essa mesma proporção. */
 .prova-header .prova-icone {
-width: 30px;
+width: 76px;
 flex-shrink: 0;
 }
 
