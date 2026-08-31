@@ -137,20 +137,28 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     nem cor de marca — não é um heading nem seria pego pela regra 5). Esse
     texto NUNCA aparece no resultado (é invisível também no PDF de origem —
     convenção de automação, não conteúdo editorial). Ao encontrar o bloco
-    da tag: (a) se um retângulo com stroke de cor de marca e fill=None
-    (mesmo mecanismo de _merged_prova_caixa_regions, mas pra bordas em vez
-    de fill — ver _merged_marker_box_regions) contiver o centro vertical do
-    bloco da tag, TODOS os blocos da mesma página cujo centro cair nesse
-    mesmo intervalo viram "importante"; (b) se nenhum retângulo bater (caso
-    observado no PDF de referência — a tag aparece sem caixa desenhada ao
-    redor), só o bloco de conteúdo IMEDIATAMENTE seguinte (qualquer tipo)
-    vira "importante", como fallback de escopo mínimo. Diferente da caixa
-    "conceito matador" (regras 5/15/19 — ícone + borda), o bloco
-    "importante" (Ajuste 6, 2026-08-31) é <p class="importante"> só com
-    recuo e cor navy, sem ícone/borda/caixa — a tag é só um GATILHO de
-    detecção, nunca produz o mesmo estilo visual da caixa de destaque. A
-    regra 5 (bold+":"/"conceito matador" em negrito) continua funcionando
-    à parte, sem tag — é o único padrão que o primeiro PDF de referência usa.
+    da tag, só o bloco de conteúdo IMEDIATAMENTE seguinte (em ordem de
+    leitura, após o reordenamento por posição) vira "importante" — SEM
+    checagem de retângulo desenhado ao redor (removida em 2026-08-31,
+    Ajuste 6 regressão fix: o modo "region", que expandia o escopo pra
+    TODOS os blocos dentro de um retângulo detectado geometricamente,
+    engolia conteúdo sem relação alguma com a tag no book real
+    "01_ATENDIMENTO_INICIAL_AO_POLITRAUMATIZADO" — um heading numerado
+    inteiro, uma legenda de "Quadro N", e conteúdo que deveria ser caixa
+    "conceito matador", todos por coincidirem geometricamente perto da
+    tag). Mesmo esse único bloco seguinte NUNCA vira "importante" se já
+    bater como heading numerado, legenda de tabela/figura ("Quadro N"/
+    "Figura N"/"Tabela N"), ou qualquer heurística de caixa "conceito
+    matador" (regra 5) — ver _importante_scope_excludes: esses SEMPRE têm
+    prioridade sobre a tag, mesmo sendo o "próximo bloco" por coincidência
+    de layout; o flag é consumido de qualquer forma (só se aplica UMA vez,
+    mesma semântica da regra 15), e o bloco cai no fluxo normal quando
+    excluído. Diferente da caixa "conceito matador" (regras 5/15/19 —
+    ícone + borda), o bloco "importante" (Ajuste 6, 2026-08-31) é
+    <p class="importante"> só com recuo e cor navy, sem ícone/borda/caixa
+    — a tag é só um GATILHO de detecção, nunca produz o mesmo estilo
+    visual da caixa de destaque. A regra 5 continua funcionando à parte,
+    sem tag — é o único padrão que o primeiro PDF de referência usa.
 15. Caixa de "conceito matador", TERCEIRO padrão (sem negrito, sem ":",
     sem tag oculta): frase-definição curta posicionada IMEDIATAMENTE
     abaixo de um heading numerado (rule 2) — ex. "Proporção de acertos em
@@ -813,6 +821,141 @@ def _region_containing_block(block: dict, regions: list[tuple[float, float]]) ->
     return None
 
 
+# ─── Rule 20 (nova) — caixa de "conceito matador" via assinatura geométrica
+# direta (retângulo de borda navy + ícone check desenhado dentro dele) ───────
+#
+# Proposta avaliada e confirmada viável (2026-08-31, book real "01_
+# ATENDIMENTO_INICIAL_AO_POLITRAUMATIZADO"): váRIAS caixas de destaque
+# legítimas (ex. "jaw-thrust" sob 2.2.2.1, "O objetivo é manter a
+# saturação" sob 2.2.3 B) NÃO vêm logo após um heading numerado (rule 15)
+# nem logo após um bullet lead-in (rule 19) — são só o 2º/3º parágrafo de
+# uma subseção, sem nenhum sinal textual que as diferencie. Mas TODAS as
+# caixas de destaque confirmadas via ícone nos PDFs de referência
+# compartilham a MESMA assinatura visual exata em page.get_drawings():
+# um retângulo de borda fina cor navy (mesmo mecanismo de
+# _is_marker_box_stroke) contendo, desenhados dentro dele, um círculo
+# preenchido cinza-claro (~0.84,0.84,0.84 — fundo do ícone) e uma forma
+# preenchida magenta (~0.81-0.94, 0.0, 0.35 — o check) — ambas pequenas
+# (≤ ICON_MAX_SIZE_PT de lado, nunca o retângulo da caixa em si). Essa
+# assinatura é o ícone ICONE_ConceitoMatador embutido no PDF de origem, e
+# só existe nos parágrafos que REALMENTE são conceito matador.
+#
+# IMPORTANTE — mantido como heurística ADICIONAL, não substituindo as
+# regras 5/14/15/19: confirmado via inspeção do 00_MODELO_CONCEITOS_
+# MATADORES_2026.pdf (o PDF de referência mais antigo) que ele tem ZERO
+# retângulos de borda navy em toda a extensão — esse PDF usa só a regra 5
+# (negrito+":"/"conceito matador" em negrito), sem nenhum ícone desenhado.
+# Substituir as 4 heurísticas por só esta quebraria a detecção nesse PDF.
+# A regra 20 roda ANTES das regras 15/19 no loop principal (prioridade
+# mais alta — se a geometria bate, não precisa nem checar heading/bullet
+# antes), mas rules 5/14/15/19 continuam ativas como fallback pros PDFs
+# sem essa assinatura.
+
+ICON_CIRCLE_FILL_RGB = (0.84, 0.84, 0.84)
+ICON_CHECK_FILL_RGB_RANGE = (0.7, 1.0)  # R do check varia 0.81–0.94 entre PDFs
+ICON_FILL_COLOR_TOLERANCE = 0.08
+ICON_MAX_SIZE_PT = 40.0  # ícone é pequeno (~25-35pt de lado nos PDFs de referência)
+
+# Tolerância (pt) pra considerar que o ícone (retângulo pequeno) está
+# "dentro" do retângulo maior da caixa — pequena folga pro ícone raspar
+# a borda interna por causa do padding do desenho original.
+ICON_IN_BOX_TOLERANCE_PT = 5.0
+
+# Caixa precisa ter alguma extensão real (não uma linha decorativa
+# degenerada, altura/largura ~0) pra contar como candidata — mesmo
+# raciocínio de FRACTION_BAR_MAX_HEIGHT_PT (uma barra de fração É uma
+# linha ~0; uma caixa NUNCA é).
+NAVY_BOX_MIN_SIZE_PT = 10.0
+
+
+def _is_icon_circle_fill(fill) -> bool:
+    if not fill or len(fill) < 3:
+        return False
+    return all(abs(fill[i] - ICON_CIRCLE_FILL_RGB[i]) < ICON_FILL_COLOR_TOLERANCE for i in range(3))
+
+
+def _is_icon_check_fill(fill) -> bool:
+    if not fill or len(fill) < 3:
+        return False
+    r, g, b = fill[0], fill[1], fill[2]
+    lo, hi = ICON_CHECK_FILL_RGB_RANGE
+    return lo <= r <= hi and g < 0.15 and 0.2 < b < 0.5
+
+
+def _navy_stroke_box_rects(page: "fitz.Page") -> list["fitz.Rect"]:
+    """Retângulos de borda fina cor NAVY (não magenta — magenta de borda
+    é usado por "Como cai na prova"/rule 19, não por conceito matador via
+    ícone nos PDFs de referência), fill=None, com extensão real (não
+    degenerado) — candidatos a caixa de destaque pra rule 20. Cada
+    retângulo mantido individualmente (não mesclado por intervalo Y como
+    _merged_marker_box_regions) porque a checagem de ícone precisa do
+    retângulo x/y completo, não só o intervalo vertical."""
+    rects = []
+    for d in page.get_drawings():
+        if d.get("type") != "s" or d.get("fill") is not None:
+            continue
+        color = d.get("color")
+        width = d.get("width")
+        rect = d.get("rect")
+        if rect is None or not color or len(color) < 3:
+            continue
+        if width is not None and width > MARKER_BOX_MAX_STROKE_WIDTH:
+            continue
+        navy = MARKER_BOX_STROKE_COLORS[0]
+        if not all(abs(color[i] - navy[i]) < MARKER_BOX_COLOR_TOLERANCE for i in range(3)):
+            continue
+        if (rect.x1 - rect.x0) < NAVY_BOX_MIN_SIZE_PT or (rect.y1 - rect.y0) < NAVY_BOX_MIN_SIZE_PT:
+            continue
+        rects.append(rect)
+    return rects
+
+
+def _box_rect_contains_icon(page: "fitz.Page", box_rect: "fitz.Rect") -> bool:
+    has_circle = False
+    has_check = False
+    for d in page.get_drawings():
+        if d.get("type") != "f":
+            continue
+        fill = d.get("fill")
+        rect = d.get("rect")
+        if fill is None or rect is None:
+            continue
+        if (rect.x1 - rect.x0) > ICON_MAX_SIZE_PT or (rect.y1 - rect.y0) > ICON_MAX_SIZE_PT:
+            continue
+        if not (
+            box_rect.x0 - ICON_IN_BOX_TOLERANCE_PT <= rect.x0
+            and rect.x1 <= box_rect.x1 + ICON_IN_BOX_TOLERANCE_PT
+            and box_rect.y0 - ICON_IN_BOX_TOLERANCE_PT <= rect.y0
+            and rect.y1 <= box_rect.y1 + ICON_IN_BOX_TOLERANCE_PT
+        ):
+            continue
+        if _is_icon_circle_fill(fill):
+            has_circle = True
+        elif _is_icon_check_fill(fill):
+            has_check = True
+        if has_circle and has_check:
+            return True
+    return False
+
+
+def _conceito_matador_icon_box_rects(page: "fitz.Page") -> list["fitz.Rect"]:
+    """Rule 20 — retângulos navy da página que de fato contêm o ícone de
+    conceito matador desenhado dentro (não qualquer retângulo navy — ver
+    módulo docstring: PDFs deste template têm retângulos navy pra outros
+    fins também, ex. framing decorativo de tabela/fluxograma, que NUNCA
+    têm o ícone)."""
+    return [r for r in _navy_stroke_box_rects(page) if _box_rect_contains_icon(page, r)]
+
+
+def _block_center_in_rect(block: dict, rect: "fitz.Rect") -> bool:
+    x0, y0, x1, y1 = block["bbox"]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return (
+        rect.x0 - MARKER_BOX_CENTER_TOLERANCE_PT <= cx <= rect.x1 + MARKER_BOX_CENTER_TOLERANCE_PT
+        and rect.y0 - MARKER_BOX_CENTER_TOLERANCE_PT <= cy <= rect.y1 + MARKER_BOX_CENTER_TOLERANCE_PT
+    )
+
+
 # ─── Rule 15 — frase-definição curta logo abaixo de um heading numerado ──────
 
 def _merged_generic_box_regions(page: "fitz.Page") -> list[tuple[float, float]]:
@@ -1004,6 +1147,65 @@ def _bullet_box_scope_excludes(block: dict) -> bool:
         or _is_subtitulo_candidate(block)
         or _is_como_cai_na_prova(block)[0]
         or _is_fully_styled(block, HEADING_COLORS)
+    )
+
+
+# Legenda de tabela/figura ("Quadro N", "Figura N", "Tabela N") — nunca deve
+# ser hijacked pela tag "#IMPORTANTE" (Ajuste 6 regressão fix), mesmo sendo
+# o bloco imediatamente seguinte a ela por coincidência de layout.
+_CAPTION_RE = re.compile(r"^(quadro|figura|tabela)\s*\d", re.IGNORECASE)
+
+# Janela vertical (pt) pra confirmar que uma legenda "Quadro N"/"Figura N"/
+# "Tabela N" é de fato seguida por uma tabela/imagem de verdade — não só o
+# padrão de texto (Ajuste "Bug #IMPORTANTE larga demais", refino
+# 2026-08-31: exigir os dois sinais junto, texto E o elemento seguinte,
+# evita excluir por engano um parágrafo comum que só por coincidência
+# começa com essas palavras).
+CAPTION_LOOKAHEAD_GAP_PT = 80.0
+
+
+def _is_table_or_figure_caption(block: dict) -> bool:
+    return bool(_CAPTION_RE.match(_block_text(block).strip()))
+
+
+def _caption_precedes_table_or_image(
+    block: dict, page_tables: list[dict], page_images: list[dict]
+) -> bool:
+    """Legenda "Quadro N"/"Figura N"/"Tabela N" (padrão de texto) SEGUIDA
+    de perto por uma tabela ou imagem de verdade (rule 16/18, já
+    detectadas na página) — os dois PDFs de teste reais confirmam que a
+    legenda sempre vem ANTES do elemento que descreve, dentro de uma
+    janela vertical curta (CAPTION_LOOKAHEAD_GAP_PT)."""
+    if not _is_table_or_figure_caption(block):
+        return False
+    y1 = block["bbox"][3]
+    for tinfo in page_tables:
+        if 0 <= tinfo["bbox"][1] - y1 <= CAPTION_LOOKAHEAD_GAP_PT:
+            return True
+    for img in page_images:
+        if 0 <= img["y0"] - y1 <= CAPTION_LOOKAHEAD_GAP_PT:
+            return True
+    return False
+
+
+def _importante_scope_excludes(
+    block: dict, page_tables: list[dict], page_images: list[dict]
+) -> bool:
+    """Ajuste 6 — regressão confirmada no book real "01_ATENDIMENTO_
+    INICIAL_AO_POLITRAUMATIZADO": sem esse guard, o bloco imediatamente
+    seguinte à tag "#IMPORTANTE" virava "importante" mesmo quando já
+    batia como heading numerado (perdendo hierarquia/TOC), legenda de
+    tabela/figura, ou qualquer uma das heurísticas de caixa "conceito
+    matador" (rule 5 — bold+":"/"conceito matador" em negrito). Nenhum
+    desses tem relação com a tag por coincidir geometricamente logo
+    depois dela — a tag NUNCA tem prioridade sobre eles."""
+    return (
+        _is_numbered_heading(block)[0]
+        or _caption_precedes_table_or_image(block, page_tables, page_images)
+        or _is_subtitulo_candidate(block)
+        or _is_como_cai_na_prova(block)[0]
+        or _is_fully_styled(block, HEADING_COLORS)
+        or _is_destaque(block)
     )
 
 
@@ -1365,12 +1567,16 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     heading_color_detected: str | None = None
     como_prova_color_detected: str | None = None
 
-    # Rule 14 — escopo pendente de destaque via tag oculta "# Importante":
-    # ("region", (y0, y1)) enquanto o centro do bloco cair nesse intervalo,
-    # ("next_one",) só pro bloco seguinte (fallback quando não há caixa
-    # desenhada), ou None fora de escopo. Resetado a cada página (a região
-    # é sempre local à página, e "next_one" não deve vazar entre páginas).
-    pending_importante_scope: tuple | None = None
+    # Rule 14 — True logo após a tag "#IMPORTANTE", consumido (resetado)
+    # no bloco de conteúdo IMEDIATAMENTE seguinte, independente do
+    # resultado (só se aplica UMA vez — mesma semântica da rule 15).
+    # Ajuste 6 (regressão 2026-08-31): SÓ adjacência estrita em ordem de
+    # leitura — removido o modo "region" baseado em retângulo desenhado
+    # (_merged_marker_box_regions), que engolia blocos demais por
+    # proximidade geométrica aproximada (heading/legenda/destaque real
+    # sem nenhuma relação com a tag). Resetado a cada página (não deve
+    # vazar entre páginas).
+    pending_importante_next = False
 
     # Rule 15 — True logo após emitir um heading numerado, consumido
     # (resetado) no bloco de conteúdo IMEDIATAMENTE seguinte, dentro da
@@ -1386,6 +1592,14 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     # sempre local à página).
     pending_bullet_lead_in_box: tuple | None = None
     bullet_box_open_block: CadernoV2Block | None = None
+
+    # Rule 20 — retângulo (fitz.Rect) atualmente "aberto" via assinatura
+    # geométrica (ícone dentro de caixa navy) e o bloco "destaque" que
+    # está recebendo os blocos consecutivos cujo centro cai nesse mesmo
+    # retângulo (mesclados, um ícone só — mesmo padrão da rule 19).
+    # Resetado a cada página (o retângulo é local à página).
+    icon_box_open_rect: "fitz.Rect | None" = None
+    icon_box_open_block: CadernoV2Block | None = None
 
     total_pages = len(doc)
 
@@ -1441,9 +1655,12 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         prova_caixa_regions = _merged_prova_caixa_regions(page)
         marker_box_regions = _merged_marker_box_regions(page)
         generic_box_regions = _merged_generic_box_regions(page)
-        pending_importante_scope = None  # região/next_one não atravessa página
+        icon_box_rects = _conceito_matador_icon_box_rects(page)
+        pending_importante_next = False  # não atravessa página
         pending_bullet_lead_in_box = None  # idem (rule 19) — não atravessa página
         bullet_box_open_block = None
+        icon_box_open_rect = None  # idem (rule 20) — não atravessa página
+        icon_box_open_block = None
         # heading_pending_box_check (rule 15) — DIFERENTE dos escopos acima,
         # PRECISA atravessar página normalmente (não resetado aqui): Ajuste
         # 7 (2026-08-31) — um heading numerado bem no fim de uma página,
@@ -1523,39 +1740,61 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             # processado como parágrafo solto. Só o 1º dos dois blocos do
             # par encontrado (em ordem de leitura) emite a unidade "fracao"
             # inteira; o outro é pulado em silêncio (já faz parte dela).
-            # Regra 19 — se a fração cair no escopo pendente de uma caixa
-            # de bullet lead-in, entra MESCLADA no bloco "destaque" aberto
-            # (mesmo ícone/borda do parágrafo ao redor) em vez de virar um
-            # bloco "fracao" independente — ver módulo docstring rule 19.
+            # Regra 20 (checada primeiro — mesma prioridade da rule 20 no
+            # despacho normal) e regra 19 — se a fração cair no escopo de
+            # uma caixa geométrica (ícone) ou pendente de bullet lead-in,
+            # entra MESCLADA no bloco "destaque" aberto (mesmo ícone/borda
+            # do parágrafo ao redor) em vez de virar um bloco "fracao"
+            # independente. Sem checar a rule 20 aqui também, uma fração
+            # dentro de uma caixa cujo parágrafo anterior já foi capturado
+            # pela rule 20 virava "fracao" solta, fora da caixa — a rule
+            # 20 rouba o bloco ANTES da rule 19 nunca marcar
+            # pending_bullet_lead_in_box, então _resolve_bullet_box_scope
+            # nunca veria escopo pra essa fração.
             fraction_group_idx = block_id_to_fraction.get(id(block))
             if fraction_group_idx is not None:
                 if not fractions_emitted[fraction_group_idx]:
                     group = page_fractions[fraction_group_idx]
-                    was_pending = (
-                        pending_bullet_lead_in_box is not None
-                        and pending_bullet_lead_in_box[0] == "pending"
+                    icon_rect = next(
+                        (r for r in icon_box_rects if _block_center_in_rect(group["numerator_block"], r)), None
                     )
-                    new_pending, box_region = _resolve_bullet_box_scope(
-                        pending_bullet_lead_in_box, group["numerator_block"], marker_box_regions
-                    )
-                    pending_bullet_lead_in_box = new_pending
-                    if box_region is not None:
+                    if icon_rect is not None:
                         fraction_html = _fraction_merge_html(group["numerator_block"], group["denominator_block"])
-                        if was_pending:
+                        if icon_box_open_rect is not None and icon_rect is icon_box_open_rect:
+                            icon_box_open_block.content += fraction_html
+                        else:
                             new_block = CadernoV2Block("destaque", content=fraction_html)
                             blocks.append(new_block)
-                            bullet_box_open_block = new_block
+                            icon_box_open_block = new_block
                             open_block_ref = new_block
-                        else:
-                            bullet_box_open_block.content += fraction_html
+                        icon_box_open_rect = icon_rect
+                        pending_bullet_lead_in_box = None
                     else:
-                        new_block = CadernoV2Block(
-                            "fracao",
-                            content=_block_html(group["numerator_block"]),
-                            denominator=_block_html(group["denominator_block"]),
+                        was_pending = (
+                            pending_bullet_lead_in_box is not None
+                            and pending_bullet_lead_in_box[0] == "pending"
                         )
-                        blocks.append(new_block)
-                        open_block_ref = new_block
+                        new_pending, box_region = _resolve_bullet_box_scope(
+                            pending_bullet_lead_in_box, group["numerator_block"], marker_box_regions
+                        )
+                        pending_bullet_lead_in_box = new_pending
+                        if box_region is not None:
+                            fraction_html = _fraction_merge_html(group["numerator_block"], group["denominator_block"])
+                            if was_pending:
+                                new_block = CadernoV2Block("destaque", content=fraction_html)
+                                blocks.append(new_block)
+                                bullet_box_open_block = new_block
+                                open_block_ref = new_block
+                            else:
+                                bullet_box_open_block.content += fraction_html
+                        else:
+                            new_block = CadernoV2Block(
+                                "fracao",
+                                content=_block_html(group["numerator_block"]),
+                                denominator=_block_html(group["denominator_block"]),
+                            )
+                            blocks.append(new_block)
+                            open_block_ref = new_block
                     last_block_page = page_num
                     fractions_emitted[fraction_group_idx] = True
                 heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma fração
@@ -1570,39 +1809,72 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
 
             marker = _block_first_line_marker(block)
 
-            # Regra 14 — tag oculta "# Importante": o bloco da tag nunca
-            # aparece no resultado (nem conta como conteúdo pra continuação
-            # entre páginas — mesmo tratamento de cabeçalho/rodapé).
+            # Regra 20 — assinatura geométrica direta (retângulo navy +
+            # ícone check desenhado dentro — ver módulo docstring):
+            # qualquer bloco cujo centro caia num desses retângulos vira
+            # "destaque" (mesclado com blocos consecutivos no MESMO
+            # retângulo, um ícone só — mesmo padrão da rule 19),
+            # independente do que precede no fluxo de texto (não depende
+            # de vir logo após heading/bullet/tag). Prioridade alta —
+            # roda antes das regras 14/15/19 (elas continuam ativas como
+            # fallback pros PDFs sem essa assinatura desenhada — ver
+            # módulo docstring). Blocos que bateriam como heading/
+            # subtítulo/"como cai na prova"/totalmente estilizado NUNCA
+            # são engolidos mesmo caindo geometricamente dentro (mesma
+            # cautela de _bullet_box_scope_excludes).
+            icon_rect = next((r for r in icon_box_rects if _block_center_in_rect(block, r)), None)
+            if icon_rect is not None and not _bullet_box_scope_excludes(block):
+                html = f"<p>{_block_html(block)}</p>"
+                if icon_box_open_rect is not None and icon_rect is icon_box_open_rect:
+                    icon_box_open_block.content += html
+                else:
+                    new_block = CadernoV2Block("destaque", content=html)
+                    blocks.append(new_block)
+                    icon_box_open_block = new_block
+                    open_block_ref = new_block
+                icon_box_open_rect = icon_rect
+                last_block_page = page_num
+                heading_pending_box_check = False
+                pending_bullet_lead_in_box = None
+                pending_importante_next = False
+                continue
+            else:
+                icon_box_open_rect = None
+                icon_box_open_block = None
+
+            # Regra 14 — tag "#IMPORTANTE": o bloco da tag nunca aparece no
+            # resultado (nem conta como conteúdo pra continuação entre
+            # páginas — mesmo tratamento de cabeçalho/rodapé). Ajuste 6
+            # (regressão fix) — dispara só por adjacência estrita em ordem
+            # de leitura (o bloco seguinte), nunca por proximidade
+            # geométrica aproximada (sem checagem de retângulo desenhado
+            # aqui — ver módulo docstring rule 14 e _importante_scope_excludes).
             if _contains_importante_tag(block):
-                region = _region_containing_block(block, marker_box_regions)
-                pending_importante_scope = ("region", region) if region is not None else ("next_one",)
-                heading_pending_box_check = False  # rule 15 não deve vazar pra depois da tag/regiao da rule 14
+                pending_importante_next = True
+                heading_pending_box_check = False  # rule 15 não deve vazar pra depois da tag
                 continue
 
-            # Regra 14 (continuação) — bloco(s) dentro do escopo pendente da
-            # tag viram "importante" (Ajuste 6 — recuo + cor navy, SEM
-            # ícone/borda/caixa — diferente da caixa "conceito matador"
-            # rule 5/15/19; a tag só é um GATILHO de detecção, o estilo do
-            # conteúdo marcado é outro), independente de que tipo seriam
-            # por conta própria (heading/prova/etc. nunca aparecem logo
-            # após a tag no padrão observado, mas a checagem de escopo tem
-            # prioridade mesmo assim, pra cobrir o caso "region" corretamente).
-            if pending_importante_scope is not None:
-                if pending_importante_scope[0] == "region":
-                    y0, y1 = pending_importante_scope[1]
-                    center = (block["bbox"][1] + block["bbox"][3]) / 2
-                    still_in_region = y0 - MARKER_BOX_CENTER_TOLERANCE_PT <= center <= y1 + MARKER_BOX_CENTER_TOLERANCE_PT
-                    if not still_in_region:
-                        pending_importante_scope = None
-                if pending_importante_scope is not None:
+            # Regra 14 (continuação) — o bloco de conteúdo IMEDIATAMENTE
+            # seguinte à tag vira "importante" (Ajuste 6 — recuo + cor
+            # navy, SEM ícone/borda/caixa, diferente da caixa "conceito
+            # matador" rule 5/15/19), MAS SÓ quando esse bloco não bate
+            # com heading numerado, legenda de tabela/figura, ou nenhuma
+            # heurística de "conceito matador" (Ajuste 6 regressão fix —
+            # ver _importante_scope_excludes: nenhum desses tem relação
+            # com a tag só por coincidir logo depois dela, e sempre vencem
+            # sobre ela). O flag é consumido de qualquer forma — só se
+            # aplica UMA vez, mesma semântica da rule 15.
+            if pending_importante_next:
+                pending_importante_next = False
+                if not _importante_scope_excludes(block, page_tables, page_images):
                     new_block = CadernoV2Block("importante", content=_block_html(block))
                     blocks.append(new_block)
                     open_block_ref = new_block
                     last_block_page = page_num
-                    heading_pending_box_check = False  # idem — não vaza pra depois da região
-                    if pending_importante_scope[0] == "next_one":
-                        pending_importante_scope = None
+                    heading_pending_box_check = False
                     continue
+                # bateu heading/legenda/destaque — cai no fluxo normal
+                # abaixo pra este bloco, como o próprio tipo que for.
 
             # Regra 15 — frase-definição curta logo abaixo de um heading
             # numerado, dentro de uma caixa desenhada (fill OU stroke,
@@ -1707,7 +1979,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 # _resolve_bullet_box_scope); a maioria dos lead-ins (ex.
                 # "Cálculo da acurácia:") NÃO tem caixa desenhada, então
                 # isso só se torna visível quando o bloco seguinte de fato
-                # cai numa região da rule 14 (_merged_marker_box_regions).
+                # cai numa região desenhada (_merged_marker_box_regions).
                 if _bullet_lead_in_text(block) is not None:
                     pending_bullet_lead_in_box = ("pending",)
                 continue

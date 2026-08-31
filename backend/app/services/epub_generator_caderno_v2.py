@@ -157,6 +157,36 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
     prova_caixa_open = False
 
     for block in structure.blocks:
+        # A .prova-caixa é sempre um <div> de nível de bloco (irmão de
+        # <p>/<h2>/etc.), nunca aninhado dentro de um <li> em aberto — os
+        # dois "abrir/fechar" (lista e caixa) são rastreados
+        # independentemente, então preciso decidir explicitamente qual
+        # fecha primeiro quando os dois mudam de estado no MESMO bloco,
+        # senão um abre/fecha no meio do outro em aberto (XHTML inválido
+        # — confirmado no book real "01_ATENDIMENTO_INICIAL_AO_
+        # POLITRAUMATIZADO": "Comentários:" seguido de bullets A/B/C/D/E
+        # gerava <ul> logo antes do </div> de fechamento da caixa, sem o
+        # <li> correspondente). Regra: fechar ANTES de abrir, sempre —
+        # ao FECHAR a caixa, fecha qualquer lista pendente antes (a
+        # lista, se houver, é deste bloco — nunca fazia parte da caixa
+        # que está fechando); ao ABRIR a caixa, fecha qualquer lista
+        # pendente do bloco ANTERIOR antes (list_item nunca tem
+        # in_prova_caixa=True hoje — rule 13 só marca gabarito_comentario/
+        # paragraph — então abrir a caixa nunca coincide com ESTE bloco
+        # sendo ele mesmo um list_item, só precisa fechar o que sobrou
+        # de antes).
+        prova_caixa_should_close = prova_caixa_open and not block.in_prova_caixa
+        prova_caixa_should_open = block.in_prova_caixa and not prova_caixa_open
+
+        if prova_caixa_should_close:
+            close_lists_to(0)
+            lines.append('</div>')
+            prova_caixa_open = False
+        elif prova_caixa_should_open:
+            close_lists_to(0)
+            lines.append('<div class="prova-caixa">')
+            prova_caixa_open = True
+
         if block.block_type != "list_item":
             close_lists_to(0)
         else:
@@ -168,13 +198,6 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
             else:
                 close_lists_to(level + 1)
                 close_li_at(level)
-
-        if block.in_prova_caixa and not prova_caixa_open:
-            lines.append('<div class="prova-caixa">')
-            prova_caixa_open = True
-        elif not block.in_prova_caixa and prova_caixa_open:
-            lines.append('</div>')
-            prova_caixa_open = False
 
         if block.block_type == "incidencia":
             lines.append(_render_incidencia(block, edit_counter))
