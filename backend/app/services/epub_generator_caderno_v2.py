@@ -201,10 +201,16 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
             lines.append(f'<p class="gabarito-comentario" data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>')
 
         elif block.block_type == "destaque":
+            # block.content já vem pré-envolvido em tag(s) de bloco válidas
+            # pelo pdf_processor_caderno_v2.py (<p>...</p>, e possivelmente
+            # um ou mais <div class="fracao">...</div> mesclados — rule 19)
+            # — não um HTML inline solto — por isso o wrapper aqui é um
+            # <div>, não um <p> (não seria válido aninhar <div> dentro de
+            # <p>).
             lines.append(
                 '<div class="destaque">\n'
                 f'<div class="icone"><img data-edit-id="{_next_edit_id(edit_counter)}" alt="ICONE_ConceitoMatador" src="../Images/{_ICON_CONCEITO_MATADOR}"/></div>\n'
-                f'<p data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>\n'
+                f'<div class="destaque-conteudo" data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</div>\n'
                 '</div>'
             )
 

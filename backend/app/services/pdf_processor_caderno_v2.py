@@ -913,6 +913,96 @@ def _is_destaque(block: dict) -> bool:
     return label_len < DESTAQUE_LABEL_MAX_CHARS
 
 
+# ─── Rule 19 (nova) — caixa de "conceito matador" associada a um lead-in em
+# bullet DENTRO do capítulo (ex. "RV positiva:"/"RV negativa:" no item "9.
+# Razão de verossimilhança"), diferente da rule 15 (associada ao heading
+# numerado do capítulo, não a um bullet interno). Confirmado por inspeção
+# geométrica direta do PDF de teste "Medidas de Diagnóstico": o retângulo
+# de borda fina (stroke navy/magenta, fill=None — mesmo mecanismo da rule
+# 14/_merged_marker_box_regions) começa DEPOIS do bullet "RV positiva:"
+# (fora da caixa) e envolve o parágrafo seguinte + as frações internas
+# (rule 17) até o parágrafo "Em que: ..." (fora da caixa, junto do próximo
+# bullet aninhado "Ideal que seja..."). Diferente da rule 14/15 (um único
+# bloco vira destaque), aqui a caixa tipicamente envolve VÁRIOS blocos
+# (parágrafo + 2 frações) que precisam ser mesclados num ÚNICO bloco
+# "destaque" (um ícone só, uma borda só) — não um "destaque" por bloco.
+
+# Mesmo teto de rule 5 (rótulo curto tipo "Termo:") — reaproveitado por não
+# haver motivo pra um valor diferente pro lead-in de bullet.
+BULLET_LEAD_IN_MAX_CHARS = DESTAQUE_LABEL_MAX_CHARS
+
+
+def _bullet_lead_in_text(block: dict) -> str | None:
+    """Texto do bullet (marcador da 1ª linha já removido) se ele for só um
+    "lead-in" curto terminado em ':' (ex. "RV positiva:") — candidato a
+    abrir uma caixa própria associada a este bullet (rule 19). None se não
+    bater o padrão (bullet de conteúdo normal, sem lead-in)."""
+    text = _block_text(block, skip_first_line=True).strip()
+    if not text.endswith(":") or len(text) > BULLET_LEAD_IN_MAX_CHARS:
+        return None
+    return text
+
+
+def _block_center_in_region(block: dict, region: tuple[float, float]) -> bool:
+    y0, y1 = block["bbox"][1], block["bbox"][3]
+    center = (y0 + y1) / 2
+    ry0, ry1 = region
+    return ry0 - MARKER_BOX_CENTER_TOLERANCE_PT <= center <= ry1 + MARKER_BOX_CENTER_TOLERANCE_PT
+
+
+def _resolve_bullet_box_scope(
+    pending: tuple | None, block: dict, marker_box_regions: list[tuple[float, float]]
+) -> tuple[tuple | None, tuple[float, float] | None]:
+    """Decide se `block` entra no escopo de caixa da rule 19 — não decide o
+    que fazer com o conteúdo (o chamador sabe se `block` é um parágrafo
+    comum ou um par de fração, que precisam de HTML diferente pra
+    mesclar). `pending` é o estado anterior: ("pending",) logo após emitir
+    um bullet lead-in (ainda não se sabe se existe caixa desenhada — só o
+    PRÓXIMO bloco decide, mesma semântica "consumida de qualquer forma" da
+    rule 15), ou ("active", region) já confirmado, persistindo enquanto os
+    blocos seguintes caírem na mesma região. Retorna (novo_pending,
+    region_ou_None) — region só vem não-None quando `block` de fato entra
+    no escopo (recém-confirmado ou continuando)."""
+    if pending is None:
+        return None, None
+    if pending[0] == "pending":
+        region = _region_containing_block(block, marker_box_regions)
+        if region is None:
+            return None, None
+        return ("active", region), region
+    region = pending[1]
+    if _block_center_in_region(block, region):
+        return pending, region
+    return None, None
+
+
+def _fraction_merge_html(numerator_block: dict, denominator_block: dict) -> str:
+    """Mesmo HTML de fração renderizado pelo epub_generator pra um bloco
+    "fracao" isolado (rule 17) — usado aqui pra embutir uma fração DENTRO
+    do conteúdo mesclado de uma caixa da rule 19, quando a fração cai no
+    escopo da caixa em vez de ser um bloco "fracao" independente."""
+    return (
+        '<div class="fracao">'
+        f'<span class="numerador">{_block_html(numerator_block)}</span>'
+        f'<span class="denominador">{_block_html(denominator_block)}</span>'
+        '</div>'
+    )
+
+
+def _bullet_box_scope_excludes(block: dict) -> bool:
+    """Tipos que a rule 19 nunca deve engolir mesmo caindo geometricamente
+    dentro da região (mesma cautela da rule 15): heading/subtítulo/"como
+    cai na prova"/bloco totalmente estilizado (gabarito/comentário/id de
+    prova) nunca fazem parte de uma caixa de destaque no padrão editorial
+    observado — encontrar um desses encerra o escopo em vez de mesclar."""
+    return (
+        _is_numbered_heading(block)[0]
+        or _is_subtitulo_candidate(block)
+        or _is_como_cai_na_prova(block)[0]
+        or _is_fully_styled(block, HEADING_COLORS)
+    )
+
+
 # ─── Página especial: INCIDÊNCIA ─────────────────────────────────────────────
 
 def _page_has_span_text(page_dict: dict, target: str, min_size: float = 28.0) -> bool:
@@ -1046,6 +1136,29 @@ FRACTION_HORIZONTAL_SLACK_PT = 2.0
 # separador entre seções) e os blocos ao redor são parágrafos normais.
 FRACTION_MAX_OPERAND_CHARS = 40
 
+# Padrão de texto de um operando de fração REAL (Bug fix 2026-08-31):
+# confirmado no PDF de teste "Medidas de Diagnóstico" que uma barra
+# desenhada sozinha (rule 17 original, só geometria) não é suficiente —
+# duas linhas soltas e não relacionadas ("Razão e verossimilhança 3,2%" /
+# "Teste em série e em paralelo 0,8%", numa página de estatísticas) foram
+# tratadas como fração por estarem empilhadas perto de uma linha reta
+# decorativa qualquer. Operandos REAIS observados no documento (VP, VN,
+# FP, FN, A, B, C, D, e somas/combinações como "VP+VN", "A+B+C+D") são
+# sempre: só letras maiúsculas/dígitos, "+"/"-" como operador, sem espaço
+# (com uma única exceção observada, "VP+ FP" — espaço tolerado ao redor
+# do operador), sem pontuação de frase e sem "%". Texto com estrutura de
+# frase (palavras minúsculas, "%", vírgula/ponto) NUNCA bate aqui, mesmo
+# que geometricamente pareça empilhado sobre uma linha reta — precisa
+# bater ISSO, além da geometria (rule 17 original), pra virar fração.
+_FRACTION_OPERAND_RE = re.compile(r"^[A-Z0-9](?:[A-Z0-9+\- ]*[A-Z0-9])?$")
+
+
+def _looks_like_fraction_operand(block: dict) -> bool:
+    text = _block_text(block).strip()
+    if not text:
+        return False
+    return bool(_FRACTION_OPERAND_RE.match(text))
+
 
 def _fraction_bar_rects(page: "fitz.Page") -> list["fitz.Rect"]:
     bars = []
@@ -1116,6 +1229,8 @@ def _extract_page_fractions(page: "fitz.Page", content_blocks: list[dict], table
         if num is None or den is None:
             continue
         if len(_block_text(num)) > FRACTION_MAX_OPERAND_CHARS or len(_block_text(den)) > FRACTION_MAX_OPERAND_CHARS:
+            continue
+        if not _looks_like_fraction_operand(num) or not _looks_like_fraction_operand(den):
             continue
         used_ids.add(id(num))
         used_ids.add(id(den))
@@ -1258,6 +1373,16 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
     # mesma página, independente do resultado (só se aplica uma vez).
     heading_pending_box_check = False
 
+    # Rule 19 — escopo pendente de caixa associada a um bullet lead-in
+    # ("RV positiva:" etc.): ("pending",) logo após o bullet, ("active",
+    # (y0,y1)) já confirmado (persiste por vários blocos, diferente da
+    # rule 15). bullet_box_open_block é o bloco "destaque" já emitido
+    # pra este escopo, em que os blocos seguintes mesclam conteúdo (ver
+    # _resolve_bullet_box_scope). Resetados a cada página (a região é
+    # sempre local à página).
+    pending_bullet_lead_in_box: tuple | None = None
+    bullet_box_open_block: CadernoV2Block | None = None
+
     total_pages = len(doc)
 
     for page_index, page in enumerate(doc):
@@ -1291,12 +1416,28 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
             last_block_page = page_num
             continue
 
+        # PyMuPDF retorna page_dict["blocks"] na ordem do content stream do
+        # PDF, não necessariamente na ordem de leitura visual — confirmado
+        # empiricamente no PDF de teste "Medidas de Diagnóstico": blocos de
+        # fórmula/fração posicionados visualmente entre dois parágrafos
+        # (ex. logo após "Cálculo da acurácia:") vêm DEPOIS, no content
+        # stream, de blocos bem mais abaixo na página (ex. o próximo
+        # capítulo inteiro), causando a fração aparecer fora de ordem no
+        # resultado (regressão dos Bugs 3/4 relatados). Reordenado aqui por
+        # posição vertical (y0) e, na mesma linha, horizontal (x0) — ordem
+        # de leitura de cima pra baixo / esquerda pra direita, a mesma
+        # assumida por toda a lógica de "bloco seguinte"/"bloco anterior"
+        # do resto do módulo (continuação entre páginas, escopo de caixa
+        # etc.), que dependia (incorretamente) da ordem nativa do PyMuPDF.
         content_blocks = [b for b in page_dict["blocks"] if b.get("type") == 0]
+        content_blocks.sort(key=lambda b: (round(b["bbox"][1], 1), b["bbox"][0]))
         prova_caixa_regions = _merged_prova_caixa_regions(page)
         marker_box_regions = _merged_marker_box_regions(page)
         generic_box_regions = _merged_generic_box_regions(page)
         pending_importante_scope = None  # região/next_one não atravessa página
         heading_pending_box_check = False  # idem — não atravessa página
+        pending_bullet_lead_in_box = None  # idem (rule 19) — não atravessa página
+        bullet_box_open_block = None
 
         # Rule 16 — tabelas da página, detectadas uma vez por página (não
         # depende de nenhum outro estado por bloco).
@@ -1354,23 +1495,46 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     last_block_page = page_num
                     tables_emitted[table_idx] = True
                 heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma tabela
+                pending_bullet_lead_in_box = None  # rule 19 idem — tabela encerra o escopo
                 continue
 
             # Regra 17 — bloco de numerador/denominador de fração: nunca
             # processado como parágrafo solto. Só o 1º dos dois blocos do
             # par encontrado (em ordem de leitura) emite a unidade "fracao"
             # inteira; o outro é pulado em silêncio (já faz parte dela).
+            # Regra 19 — se a fração cair no escopo pendente de uma caixa
+            # de bullet lead-in, entra MESCLADA no bloco "destaque" aberto
+            # (mesmo ícone/borda do parágrafo ao redor) em vez de virar um
+            # bloco "fracao" independente — ver módulo docstring rule 19.
             fraction_group_idx = block_id_to_fraction.get(id(block))
             if fraction_group_idx is not None:
                 if not fractions_emitted[fraction_group_idx]:
                     group = page_fractions[fraction_group_idx]
-                    new_block = CadernoV2Block(
-                        "fracao",
-                        content=_block_html(group["numerator_block"]),
-                        denominator=_block_html(group["denominator_block"]),
+                    was_pending = (
+                        pending_bullet_lead_in_box is not None
+                        and pending_bullet_lead_in_box[0] == "pending"
                     )
-                    blocks.append(new_block)
-                    open_block_ref = new_block
+                    new_pending, box_region = _resolve_bullet_box_scope(
+                        pending_bullet_lead_in_box, group["numerator_block"], marker_box_regions
+                    )
+                    pending_bullet_lead_in_box = new_pending
+                    if box_region is not None:
+                        fraction_html = _fraction_merge_html(group["numerator_block"], group["denominator_block"])
+                        if was_pending:
+                            new_block = CadernoV2Block("destaque", content=fraction_html)
+                            blocks.append(new_block)
+                            bullet_box_open_block = new_block
+                            open_block_ref = new_block
+                        else:
+                            bullet_box_open_block.content += fraction_html
+                    else:
+                        new_block = CadernoV2Block(
+                            "fracao",
+                            content=_block_html(group["numerator_block"]),
+                            denominator=_block_html(group["denominator_block"]),
+                        )
+                        blocks.append(new_block)
+                        open_block_ref = new_block
                     last_block_page = page_num
                     fractions_emitted[fraction_group_idx] = True
                 heading_pending_box_check = False  # rule 15 não deve vazar pra depois de uma fração
@@ -1407,7 +1571,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     if not still_in_region:
                         pending_importante_scope = None
                 if pending_importante_scope is not None:
-                    new_block = CadernoV2Block("destaque", content=_block_html(block))
+                    new_block = CadernoV2Block("destaque", content=f"<p>{_block_html(block)}</p>")
                     blocks.append(new_block)
                     open_block_ref = new_block
                     last_block_page = page_num
@@ -1431,11 +1595,39 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     and not _is_fully_styled(block, HEADING_COLORS)
                     and _block_in_prova_caixa(block, generic_box_regions)
                 ):
-                    new_block = CadernoV2Block("destaque", content=_block_html(block))
+                    new_block = CadernoV2Block("destaque", content=f"<p>{_block_html(block)}</p>")
                     blocks.append(new_block)
                     open_block_ref = new_block
                     last_block_page = page_num
                     continue
+
+            # Regra 19 — bloco dentro do escopo pendente de uma caixa
+            # associada a um bullet lead-in ("RV positiva:" etc. — ver
+            # módulo docstring). Diferente da rule 15 (um bloco só), esse
+            # escopo PERSISTE por vários blocos consecutivos (parágrafo +
+            # frações), todos MESCLADOS num único bloco "destaque" (ver
+            # bullet_box_open_block) em vez de um "destaque" por bloco.
+            if pending_bullet_lead_in_box is not None:
+                was_pending = pending_bullet_lead_in_box[0] == "pending"
+                if _bullet_box_scope_excludes(block):
+                    pending_bullet_lead_in_box = None
+                else:
+                    pending_bullet_lead_in_box, box_region = _resolve_bullet_box_scope(
+                        pending_bullet_lead_in_box, block, marker_box_regions
+                    )
+                    if box_region is not None:
+                        html = f"<p>{_block_html(block)}</p>"
+                        if was_pending:
+                            new_block = CadernoV2Block("destaque", content=html)
+                            blocks.append(new_block)
+                            bullet_box_open_block = new_block
+                            open_block_ref = new_block
+                        else:
+                            bullet_box_open_block.content += html
+                        last_block_page = page_num
+                        continue
+                # não entrou no escopo (novo ou já ativo) — segue o fluxo
+                # normal abaixo pra este bloco, como o próprio tipo que for.
 
             # Regra 8 — continuação de parágrafo/item de lista quebrado
             # entre páginas: bloco sem marcador, cuja página difere da do
@@ -1485,6 +1677,15 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 new_block = CadernoV2Block("list_item", content=html, marker_level=level)
                 blocks.append(new_block)
                 open_block_ref = new_block
+                # Regra 19 — bullet "lead-in" curto terminado em ":" (ex.
+                # "RV positiva:") pode abrir uma caixa própria no bloco
+                # seguinte (só confirmado geometricamente ali — ver
+                # _resolve_bullet_box_scope); a maioria dos lead-ins (ex.
+                # "Cálculo da acurácia:") NÃO tem caixa desenhada, então
+                # isso só se torna visível quando o bloco seguinte de fato
+                # cai numa região da rule 14 (_merged_marker_box_regions).
+                if _bullet_lead_in_text(block) is not None:
+                    pending_bullet_lead_in_box = ("pending",)
                 continue
 
             is_numbered, heading_text, heading_level = _is_numbered_heading(block)
@@ -1545,7 +1746,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 continue
 
             if _is_destaque(block):
-                new_block = CadernoV2Block("destaque", content=_block_html(block))
+                new_block = CadernoV2Block("destaque", content=f"<p>{_block_html(block)}</p>")
                 blocks.append(new_block)
                 open_block_ref = new_block
                 continue
