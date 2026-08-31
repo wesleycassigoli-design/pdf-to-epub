@@ -130,9 +130,9 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     esses retângulos (rule fix opcional), in_prova_caixa fica sempre
     False e o texto sai como antes, sem caixa — nunca trava por falta do
     padrão.
-14. Caixa de "conceito matador", padrão NOVO via tag oculta: confirmado no
-    MODELO_BASE_PARA_OUTOMATIZADOR.pdf — a equipe editorial marca o parágrafo
-    de conceito matador com o texto literal "# Importante" (case-insensitive),
+14. Bloco "importante" via tag oculta: confirmado no MODELO_BASE_PARA_
+    OUTOMATIZADOR.pdf — a equipe editorial marca o parágrafo com o texto
+    literal "# Importante"/"#IMPORTANTE" (case/espaço-insensitive),
     posicionado como um bloco próprio na página (na prática, sem negrito
     nem cor de marca — não é um heading nem seria pego pela regra 5). Esse
     texto NUNCA aparece no resultado (é invisível também no PDF de origem —
@@ -141,12 +141,16 @@ e desambiguação de "subtítulo sem número" vs. corpo), nunca como requisito
     (mesmo mecanismo de _merged_prova_caixa_regions, mas pra bordas em vez
     de fill — ver _merged_marker_box_regions) contiver o centro vertical do
     bloco da tag, TODOS os blocos da mesma página cujo centro cair nesse
-    mesmo intervalo viram destaque; (b) se nenhum retângulo bater (caso
+    mesmo intervalo viram "importante"; (b) se nenhum retângulo bater (caso
     observado no PDF de referência — a tag aparece sem caixa desenhada ao
     redor), só o bloco de conteúdo IMEDIATAMENTE seguinte (qualquer tipo)
-    vira destaque, como fallback de escopo mínimo. A regra 5 (bold+":"/
-    "conceito matador" em negrito) continua funcionando à parte, sem
-    tag — é o único padrão que o primeiro PDF de referência usa.
+    vira "importante", como fallback de escopo mínimo. Diferente da caixa
+    "conceito matador" (regras 5/15/19 — ícone + borda), o bloco
+    "importante" (Ajuste 6, 2026-08-31) é <p class="importante"> só com
+    recuo e cor navy, sem ícone/borda/caixa — a tag é só um GATILHO de
+    detecção, nunca produz o mesmo estilo visual da caixa de destaque. A
+    regra 5 (bold+":"/"conceito matador" em negrito) continua funcionando
+    à parte, sem tag — é o único padrão que o primeiro PDF de referência usa.
 15. Caixa de "conceito matador", TERCEIRO padrão (sem negrito, sem ":",
     sem tag oculta): frase-definição curta posicionada IMEDIATAMENTE
     abaixo de um heading numerado (rule 2) — ex. "Proporção de acertos em
@@ -317,8 +321,8 @@ class IncidenciaData:
 @dataclass
 class CadernoV2Block:
     # capitulo_titulo | subtitulo | como_cai_na_prova | prova_label |
-    # gabarito_comentario | destaque | list_item | paragraph | incidencia | hr |
-    # table | fracao | imagem
+    # gabarito_comentario | destaque | importante | list_item | paragraph |
+    # incidencia | hr | table | fracao | imagem
     block_type: str
     content: str = ""
     toc_id: int | None = None
@@ -1397,6 +1401,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
 
         page_text = page.get_text("text")
         if "direitos reservados" in _strip_accents_lower(page_text):
+            heading_pending_box_check = False  # página de créditos interrompe o fluxo — não é o "bloco seguinte" real
             continue  # Regra 11 — página de créditos/direitos autorais.
 
         if _page_has_span_text(page_dict, "incidencia"):
@@ -1409,11 +1414,13 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     f"número+rótulo não bateu — página de incidência pulada (não é obrigatória)."
                 )
             last_block_page = page_num
+            heading_pending_box_check = False  # idem — página especial interrompe o fluxo
             continue
 
         if _page_has_span_text(page_dict, "sumario"):
             # Regra 10 — sumário nativo do PDF descartado; o EPUB gera o seu.
             last_block_page = page_num
+            heading_pending_box_check = False  # idem — página especial interrompe o fluxo
             continue
 
         # PyMuPDF retorna page_dict["blocks"] na ordem do content stream do
@@ -1435,9 +1442,23 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
         marker_box_regions = _merged_marker_box_regions(page)
         generic_box_regions = _merged_generic_box_regions(page)
         pending_importante_scope = None  # região/next_one não atravessa página
-        heading_pending_box_check = False  # idem — não atravessa página
         pending_bullet_lead_in_box = None  # idem (rule 19) — não atravessa página
         bullet_box_open_block = None
+        # heading_pending_box_check (rule 15) — DIFERENTE dos escopos acima,
+        # PRECISA atravessar página normalmente (não resetado aqui): Ajuste
+        # 7 (2026-08-31) — um heading numerado bem no fim de uma página,
+        # com o bloco-caixa associado fluindo pra o topo da PRÓXIMA página
+        # (paginação comum, mais frequente em documentos com muitos
+        # headings profundos/aninhados, ex. "2.2.2.1"), fazia a caixa
+        # nunca ser detectada — o flag era descartado ANTES de o loop
+        # chegar no bloco real. generic_box_regions é recalculado por
+        # página logo acima, então o bloco da nova página já é checado
+        # contra as caixas desenhadas NESSA página (mesmo raciocínio da
+        # rule 13 — caixa redesenhada em cada página que ocupa). Só
+        # resetado explicitamente nas páginas especiais (capa/créditos/
+        # incidência/sumário — ver os "continue" acima) e quando de fato
+        # consumido (rule 15 abaixo, ou pulado por tabela/fração/tag da
+        # rule 14 — ver comentários "não deve vazar" nesses pontos).
 
         # Rule 16 — tabelas da página, detectadas uma vez por página (não
         # depende de nenhum outro estado por bloco).
@@ -1559,10 +1580,13 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                 continue
 
             # Regra 14 (continuação) — bloco(s) dentro do escopo pendente da
-            # tag viram destaque, independente de que tipo seriam por conta
-            # própria (heading/prova/etc. nunca aparecem logo após a tag no
-            # padrão observado, mas a checagem de escopo tem prioridade
-            # mesmo assim, pra cobrir o caso "region" corretamente).
+            # tag viram "importante" (Ajuste 6 — recuo + cor navy, SEM
+            # ícone/borda/caixa — diferente da caixa "conceito matador"
+            # rule 5/15/19; a tag só é um GATILHO de detecção, o estilo do
+            # conteúdo marcado é outro), independente de que tipo seriam
+            # por conta própria (heading/prova/etc. nunca aparecem logo
+            # após a tag no padrão observado, mas a checagem de escopo tem
+            # prioridade mesmo assim, pra cobrir o caso "region" corretamente).
             if pending_importante_scope is not None:
                 if pending_importante_scope[0] == "region":
                     y0, y1 = pending_importante_scope[1]
@@ -1571,7 +1595,7 @@ def analyze_pdf_caderno_v2(pdf_path: str, original_filename: str = "") -> Cadern
                     if not still_in_region:
                         pending_importante_scope = None
                 if pending_importante_scope is not None:
-                    new_block = CadernoV2Block("destaque", content=f"<p>{_block_html(block)}</p>")
+                    new_block = CadernoV2Block("importante", content=_block_html(block))
                     blocks.append(new_block)
                     open_block_ref = new_block
                     last_block_page = page_num

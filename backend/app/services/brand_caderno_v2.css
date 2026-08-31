@@ -212,6 +212,19 @@ margin: 0.4em auto;
 }
 
 
+/* IMPORTANTE (tag oculta "#IMPORTANTE" — Ajuste 6) --------------------- */
+
+/* SEM ícone/borda/caixa de propósito — diferente de .destaque acima: a
+   tag "#IMPORTANTE" é só um gatilho de detecção (nunca aparece ela
+   mesma no texto), o conteúdo que ela marca só recebe recuo + cor. */
+.importante {
+margin-left: 8mm;
+color: #182143;
+font-family: "AfyaSans-Regular";
+font-size: 10.5pt;
+}
+
+
 /* COMO CAI NA PROVA --------------------------------- */
 
 /* Cabeçalho (ícone + título) — sempre presente quando o heading aparece,
@@ -326,20 +339,40 @@ text-align: left;
 background-color: rgba(238, 238, 238, 0.2);
 }
 
-/* Cabeçalho — fundo magenta sólido, texto branco. */
+/* Divisória VERTICAL entre colunas — magenta, 0.5mm; última coluna sem
+   divisor (senão funcionaria como borda externa direita). Ajuste 8. */
+table.quadro th:not(:last-child),
+table.quadro td:not(:last-child) {
+border-right: 0.5mm solid #ce0058;
+}
+
+/* Cabeçalho — fundo magenta sólido, texto branco, CENTRALIZADO (Ajuste 8
+   — diferente do corpo, que continua alinhado à esquerda). */
 table.quadro thead th {
 background-color: #ce0058;
 color: #ffffff;
 font-family: "AfyaSans-Regular";
 font-size: 11pt;
+text-align: center;
 }
 
-/* Subtítulo (2ª linha de cabeçalho, quando existir) — magenta 5% opacidade. */
+/* Subtítulo (2ª linha de cabeçalho, quando existir) — magenta 5% opacidade,
+   também centralizado. */
 table.quadro thead tr.subtitulo th {
 background-color: rgba(206, 0, 88, 0.05);
 color: #333333;
 font-family: "AfyaSans-Regular";
 font-size: 10pt;
+text-align: center;
+}
+
+/* Linha "subtítulo" de corpo que ocupa a largura inteira da tabela (ex.
+   "Interpretação" numa tabela que antes/depois tem colunas normais) —
+   Ajuste 8: mesmo fundo magenta 5% do subtítulo de cabeçalho, texto
+   centralizado, distinguindo essa linha de uma linha de conteúdo comum. */
+table.quadro tbody tr.subtitulo td {
+background-color: rgba(206, 0, 88, 0.05);
+text-align: center;
 }
 
 /* Divisão entre linhas do corpo — magenta, 0.5mm; última linha sem divisor

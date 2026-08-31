@@ -214,6 +214,13 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
                 '</div>'
             )
 
+        elif block.block_type == "importante":
+            # Ajuste 6 — conteúdo marcado pela tag oculta "#IMPORTANTE"
+            # (rule 14): SEM ícone/borda/caixa, diferente de "destaque"
+            # acima — só recuo + cor navy (ver .importante no CSS). A tag
+            # em si nunca aparece aqui (já é descartada no pdf_processor).
+            lines.append(f'<p class="importante" data-edit-id="{_next_edit_id(edit_counter)}">{block.content}</p>')
+
         elif block.block_type == "list_item":
             # <li> fica sem fechar de propósito — ver comentário de list_stack
             # acima. É fechado pelo próximo <li> do mesmo nível, por
@@ -248,7 +255,28 @@ def _build_body_xhtml(structure: CadernoV2Structure) -> str:
                 ) + '</tr>')
                 lines.append('</thead>')
             lines.append('<tbody>')
+            col_count = len(block.table_header) if block.table_header else (
+                len(block.table_rows[0]) if block.table_rows else 1
+            )
             for row in (block.table_rows or []):
+                # Ajuste 8 — linha "subtítulo" que ocupa a tabela inteira
+                # (ex. "Interpretação" numa tabela que volta a ter colunas
+                # normais depois): a célula mesclada no PDF de origem sai
+                # do page.find_tables() do PyMuPDF como uma linha com
+                # exatamente UMA célula não-vazia (as demais colunas da
+                # grade ficam "" nessa linha, sem conteúdo próprio) — sinal
+                # confiável de célula colspan sem exigir informação extra
+                # do PyMuPDF (que não expõe colspan/rowspan diretamente).
+                # Uma linha de conteúdo normal (2+ células preenchidas)
+                # nunca bate aqui, então não muda o comportamento existente.
+                non_empty = [c for c in row if c.strip()]
+                if len(non_empty) == 1 and len(row) > 1:
+                    lines.append(
+                        '<tr class="subtitulo">'
+                        f'<td colspan="{col_count}" data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(non_empty[0])}</td>'
+                        '</tr>'
+                    )
+                    continue
                 lines.append('<tr>' + "".join(
                     f'<td data-edit-id="{_next_edit_id(edit_counter)}">{_escape_xml(cell)}</td>'
                     for cell in row
