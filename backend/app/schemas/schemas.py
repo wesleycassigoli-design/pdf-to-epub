@@ -46,6 +46,7 @@ class BookOut(BaseModel):
     full_epub: Optional[str]
     status: str
     error_message: Optional[str]
+    storage_expired: bool = False
     created_at: datetime
     updated_at: datetime
     chapters: list[ChapterOut] = []
@@ -59,6 +60,7 @@ class BookListItem(BaseModel):
     file_size_bytes: Optional[int]
     page_count: Optional[int]
     status: str
+    storage_expired: bool = False
     created_at: datetime
     chapters_count: int = 0
 

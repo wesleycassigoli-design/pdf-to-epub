@@ -143,6 +143,85 @@ def get_epub_output_path(book_id: str, filename: str) -> str:
     safe_name = _sanitize_filename(filename)
     return os.path.join(settings.output_dir, f"{book_id}_{safe_name}")
 
+def list_storage_objects(prefix: str = "") -> list[tuple[str, int]]:
+    """
+    Lista recursivamente todos os objetos do bucket sob `prefix` (não lista
+    pastas — só arquivos). Retorna [(caminho_completo, tamanho_bytes), ...].
+
+    A API de listagem do Supabase Storage não é recursiva nem paginada
+    automaticamente: cada chamada devolve só um nível (pastas vêm com
+    id=None) e no máximo `limit` itens, daí a paginação manual por offset
+    e a recursão explícita nas subpastas.
+    """
+    supabase = _get_supabase()
+    if not supabase:
+        return []
+
+    bucket = supabase.storage.from_(settings.supabase_storage_bucket)
+    objects: list[tuple[str, int]] = []
+    limit = 1000
+    offset = 0
+
+    while True:
+        entries = bucket.list(prefix, {"limit": limit, "offset": offset})
+        if not entries:
+            break
+        for entry in entries:
+            name = entry.get("name", "")
+            full_path = f"{prefix}/{name}" if prefix else name
+            if entry.get("id") is None:
+                objects.extend(list_storage_objects(full_path))
+            else:
+                size = (entry.get("metadata") or {}).get("size", 0) or 0
+                objects.append((full_path, size))
+        if len(entries) < limit:
+            break
+        offset += limit
+
+    return objects
+
+
+def delete_storage_paths(paths: list[str]) -> int:
+    """Apaga uma lista de caminhos do bucket (em lotes de 100, limite prático
+    da API de remoção do Supabase Storage). Retorna quantos caminhos foram
+    enviados para remoção."""
+    supabase = _get_supabase()
+    if not supabase or not paths:
+        return 0
+
+    bucket = supabase.storage.from_(settings.supabase_storage_bucket)
+    deleted = 0
+    for i in range(0, len(paths), 100):
+        batch = paths[i:i + 100]
+        try:
+            bucket.remove(batch)
+            deleted += len(batch)
+        except Exception as e:
+            logger.error("supabase_delete_failed", error=str(e), batch_size=len(batch))
+    return deleted
+
+
+def delete_book_storage(book_id: str) -> tuple[int, int]:
+    """
+    Apaga do Storage TODOS os objetos deste book (original em pdfs/{id}/ ou
+    docxs/{id}/, EPUB completo e capítulos em epubs/{id}/) — lista cada
+    prefixo na hora em vez de reconstruir nomes de arquivo, o que também
+    limpa capítulos/sobras órfãs sem precisar saber quantos existem.
+    Retorna (quantidade_de_arquivos, bytes_liberados).
+    """
+    all_objects: list[tuple[str, int]] = []
+    for prefix in (f"pdfs/{book_id}", f"docxs/{book_id}", f"epubs/{book_id}"):
+        all_objects.extend(list_storage_objects(prefix))
+
+    if not all_objects:
+        return 0, 0
+
+    paths = [path for path, _ in all_objects]
+    total_bytes = sum(size for _, size in all_objects)
+    delete_storage_paths(paths)
+    return len(paths), total_bytes
+
+
 def download_from_supabase(storage_path: str, local_path: str) -> bool:
     """Baixa um arquivo do Supabase Storage para o disco local. Retorna True se OK."""
     supabase = _get_supabase()

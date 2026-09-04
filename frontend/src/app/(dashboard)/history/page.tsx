@@ -111,6 +111,14 @@ export default function HistoryPage() {
               )}>
                 {STATUS_LABEL[book.status] || book.status}
               </span>
+              {book.status === "done" && book.storage_expired && (
+                <span
+                  className="px-2.5 py-1 rounded-full text-xs font-medium flex-shrink-0 bg-amber-50 text-amber-700"
+                  title="Este arquivo expirou após 24h. Envie o PDF/DOCX novamente para gerar um novo EPUB."
+                >
+                  Expirado
+                </span>
+              )}
 
               {/* Ações */}
               <div className="flex items-center gap-2 flex-shrink-0">
@@ -121,7 +129,7 @@ export default function HistoryPage() {
                 >
                   <BookOpen className="h-4 w-4" />
                 </Link>
-                {book.status === "done" && (
+                {book.status === "done" && !book.storage_expired && (
                   <button
                     onClick={() => handleDownload(book.id)}
                     disabled={downloadingId === book.id}

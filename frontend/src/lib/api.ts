@@ -80,6 +80,7 @@ export interface BookListItem {
   file_size_bytes: number | null;
   page_count: number | null;
   status: "pending" | "processing" | "done" | "error";
+  storage_expired: boolean;
   created_at: string;
   chapters_count: number;
 }

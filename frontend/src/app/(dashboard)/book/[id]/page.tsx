@@ -94,7 +94,7 @@ export default function BookDetailPage() {
           </div>
         </div>
 
-        {book.status === "done" && book.full_epub && (
+        {book.status === "done" && book.full_epub && !book.storage_expired && (
           <div className="flex items-center gap-2 flex-shrink-0">
             <Link
               href={`/reader/${bookId}`}
@@ -114,6 +114,18 @@ export default function BookDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Storage expirado */}
+      {book.status === "done" && book.storage_expired && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 mb-6">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 text-amber-600 mt-0.5 flex-shrink-0" />
+            <p className="text-sm text-amber-700">
+              Este arquivo expirou após 24h. Envie o PDF/DOCX novamente para gerar um novo EPUB.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Meta cards */}
       <div className="grid grid-cols-4 gap-3 mb-8">

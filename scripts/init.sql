@@ -14,9 +14,15 @@ CREATE TABLE IF NOT EXISTS books (
     status          VARCHAR(50) NOT NULL DEFAULT 'pending',
                     -- pending | processing | done | error
     error_message   TEXT,
+    -- true quando os bytes (original + EPUB) já foram apagados do Storage
+    -- (limpeza manual ou TTL de 24h) — o registro em si permanece intacto.
+    storage_expired BOOLEAN NOT NULL DEFAULT false,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Migração idempotente pra quem já tinha a tabela criada antes desta coluna existir.
+ALTER TABLE books ADD COLUMN IF NOT EXISTS storage_expired BOOLEAN NOT NULL DEFAULT false;
 
 -- ─── Tabela: chapters ───────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS chapters (
@@ -75,6 +81,7 @@ CREATE TABLE IF NOT EXISTS user_app_access (
 
 -- ─── Índices ────────────────────────────────────────────────────────────────
 CREATE INDEX IF NOT EXISTS idx_books_status      ON books(status);
+CREATE INDEX IF NOT EXISTS idx_books_storage_exp ON books(storage_expired);
 CREATE INDEX IF NOT EXISTS idx_books_created_at  ON books(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chapters_book_id  ON chapters(book_id);
 CREATE INDEX IF NOT EXISTS idx_conversions_book  ON conversions(book_id);

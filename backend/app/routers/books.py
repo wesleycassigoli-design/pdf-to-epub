@@ -30,6 +30,18 @@ _STEP_RE = re.compile(r"\[STEP\]\s*(\w+)")
 # edição, mesmo com uma request de rede nova pra mesma URL.
 _NO_CACHE_HEADERS = {"Cache-Control": "no-store"}
 
+STORAGE_EXPIRED_MESSAGE = (
+    "Este arquivo expirou após 24h. Envie o PDF/DOCX novamente para gerar um novo EPUB."
+)
+
+
+def _raise_if_storage_expired(book: Book) -> None:
+    if book.storage_expired:
+        raise HTTPException(
+            status_code=410,
+            detail={"code": "STORAGE_EXPIRED", "message": STORAGE_EXPIRED_MESSAGE},
+        )
+
 
 def _epub_name(original_name: str, suffix: str = "") -> str:
     """Gera nome amigável do EPUB a partir do nome original do PDF."""
@@ -66,6 +78,7 @@ async def list_books(
             file_size_bytes=book.file_size_bytes,
             page_count=book.page_count,
             status=book.status,
+            storage_expired=book.storage_expired,
             created_at=book.created_at,
             chapters_count=ch_result.scalar() or 0,
         ))
@@ -95,6 +108,7 @@ async def get_book(book_id: uuid.UUID, db: AsyncSession = Depends(get_db), _user
         full_epub=book.full_epub,
         status=book.status,
         error_message=book.error_message,
+        storage_expired=book.storage_expired,
         created_at=book.created_at,
         updated_at=book.updated_at,
         chapters=[ChapterOut.model_validate(c) for c in chapters],
@@ -133,7 +147,7 @@ async def get_status(book_id: uuid.UUID, db: AsyncSession = Depends(get_db), _us
         task_id=conv.task_id if conv else None,
         progress_message=status_messages.get(book.status, book.status),
         chapters_count=chapters_count,
-        full_epub_ready=bool(book.full_epub and book.status == "done"),
+        full_epub_ready=bool(book.full_epub and book.status == "done" and not book.storage_expired),
     )
 
 
@@ -155,6 +169,7 @@ async def download_full_epub(book_id: uuid.UUID, db: AsyncSession = Depends(get_
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Livro não encontrado"})
     if book.status != "done" or not book.full_epub:
         raise HTTPException(status_code=409, detail={"code": "NOT_READY", "message": "EPUB ainda não está pronto"})
+    _raise_if_storage_expired(book)
 
     safe_name = _epub_name(book.original_name)
     storage_path = f"epubs/{book_id}/full.epub"
@@ -186,6 +201,8 @@ async def download_chapter_epub(
     chapter = ch_result.scalar_one_or_none()
     if not chapter or not chapter.epub_file:
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Capítulo não encontrado"})
+    if book:
+        _raise_if_storage_expired(book)
 
     orig = book.original_name if book else "livro"
     safe_name = _epub_name(orig, suffix=f"_cap{chapter.chapter_number:02d}")
@@ -220,6 +237,7 @@ async def apply_book_edits(
         raise HTTPException(status_code=404, detail={"code": "NOT_FOUND", "message": "Livro não encontrado"})
     if book.status != "done" or not book.full_epub:
         raise HTTPException(status_code=409, detail={"code": "NOT_READY", "message": "EPUB ainda não está pronto"})
+    _raise_if_storage_expired(book)
 
     try:
         edits_list = json.loads(edits)

@@ -1,17 +1,36 @@
 import os
+import asyncio
 import structlog
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.config import get_settings
-from app.database import create_tables
+from app.database import create_tables, AsyncSessionLocal
 from app.routers import upload, books, auth, admin
+from app.services.storage_ttl_service import expire_old_storage
 
 settings = get_settings()
 logger = structlog.get_logger()
 
 _INSECURE_DEFAULT_SECRET = "change-me-in-production"
+STORAGE_TTL_INTERVAL_SECONDS = 60 * 60  # roda de hora em hora
+
+
+async def _storage_ttl_loop() -> None:
+    """Loop assíncrono de longa duração (mesmo processo, sem worker/broker
+    separado — segue o padrão já usado pras conversões via BackgroundTasks)
+    que aplica o TTL de 24h do Storage a cada hora. Erros numa execução não
+    derrubam o loop — só ficam logados, tentando de novo na próxima volta."""
+    while True:
+        await asyncio.sleep(STORAGE_TTL_INTERVAL_SECONDS)
+        try:
+            async with AsyncSessionLocal() as db:
+                expired = await expire_old_storage(db)
+                if expired:
+                    logger.info("storage_ttl_run_completed", books_expired=expired)
+        except Exception as e:
+            logger.error("storage_ttl_run_failed", error=str(e))
 
 
 @asynccontextmanager
@@ -27,9 +46,11 @@ async def lifespan(app: FastAPI):
     if settings.app_env == "development":
         await create_tables()
         logger.info("dev_tables_created")
+    ttl_task = asyncio.create_task(_storage_ttl_loop())
     logger.info("app_started", env=settings.app_env)
     yield
     # Shutdown
+    ttl_task.cancel()
     logger.info("app_shutdown")
 
 

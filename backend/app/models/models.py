@@ -20,6 +20,12 @@ class Book(Base):
     full_epub: Mapped[str | None] = mapped_column(Text)       # URL EPUB completo
     status: Mapped[str] = mapped_column(String(50), default="pending", index=True)
     error_message: Mapped[str | None] = mapped_column(Text)
+    # True quando os bytes originais/EPUB deste book já foram apagados do
+    # Supabase Storage (limpeza manual ou TTL de 24h em storage_ttl_service.py)
+    # — o registro no banco (nome, template, datas) continua intacto, só os
+    # arquivos em si é que não existem mais. original_pdf/full_epub continuam
+    # com a URL antiga só como histórico, não devem mais ser usados pra download.
+    storage_expired: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=datetime.utcnow, onupdate=datetime.utcnow

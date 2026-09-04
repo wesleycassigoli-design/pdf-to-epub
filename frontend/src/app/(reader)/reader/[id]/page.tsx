@@ -158,6 +158,12 @@ export default function ReaderPage() {
           return;
         }
 
+        if (meta.storage_expired) {
+          setError("Este arquivo expirou após 24h. Envie o PDF/DOCX novamente para gerar um novo EPUB.");
+          setLoading(false);
+          return;
+        }
+
         const buffer = await fetchEpubArrayBuffer(bookId);
         if (cancelled) return;
         originalBufferRef.current = buffer;
@@ -168,7 +174,7 @@ export default function ReaderPage() {
       } catch (e) {
         console.error("Falha ao carregar EPUB no visualizador:", e);
         if (!cancelled) {
-          setError("Não foi possível carregar o EPUB para visualização.");
+          setError(getErrorMessage(e, "Não foi possível carregar o EPUB para visualização."));
           setLoading(false);
         }
       }
@@ -379,13 +385,15 @@ export default function ReaderPage() {
             </>
           )}
 
-          <button
-            onClick={handleDownload}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Baixar
-          </button>
+          {!loading && !error && (
+            <button
+              onClick={handleDownload}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-medium hover:bg-emerald-100 transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Baixar
+            </button>
+          )}
         </div>
       </header>
 
