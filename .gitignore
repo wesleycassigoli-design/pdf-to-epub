@@ -42,3 +42,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# PDFs/DOCX de referencia (fora do Git)
+/_referencia_*/
