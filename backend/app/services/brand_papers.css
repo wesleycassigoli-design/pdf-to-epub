@@ -1,0 +1,177 @@
+/* brand_papers.css — layout estático do template Papers.
+   Cores/tamanhos/pesos específicos do PDF de origem ficam em papers_pdf.css
+   (gerado). Os valores aqui são só fallback. */
+
+@font-face { font-family: "LibreFranklin"; font-weight: 300; font-style: normal; src: url("../Fonts/LibreFranklin-Light.ttf"); }
+@font-face { font-family: "LibreFranklin"; font-weight: 400; font-style: normal; src: url("../Fonts/LibreFranklin-Regular.ttf"); }
+@font-face { font-family: "LibreFranklin"; font-weight: 700; font-style: normal; src: url("../Fonts/LibreFranklin-Bold.ttf"); }
+@font-face { font-family: "LibreFranklin"; font-weight: 400; font-style: italic; src: url("../Fonts/LibreFranklin-Italic.ttf"); }
+@font-face { font-family: "LibreFranklin"; font-weight: 700; font-style: italic; src: url("../Fonts/LibreFranklin-BoldItalic.ttf"); }
+@font-face { font-family: "BalooThambi2"; font-weight: 400; src: url("../Fonts/BalooThambi2-Regular.ttf"); }
+@font-face { font-family: "BalooThambi2"; font-weight: 600; src: url("../Fonts/BalooThambi2-SemiBold.ttf"); }
+@font-face { font-family: "BalooThambi2"; font-weight: 700; src: url("../Fonts/BalooThambi2-Bold.ttf"); }
+@font-face { font-family: "BalooThambi2"; font-weight: 800; src: url("../Fonts/BalooThambi2-ExtraBold.ttf"); }
+
+body {
+  font-family: "LibreFranklin", sans-serif;
+  font-weight: 400;
+  color: #231f20;
+  line-height: 1.5;
+  margin: 0 4%;
+}
+
+p { margin: 0 0 0.6em 0; text-align: left; }
+b { font-weight: 700; }
+sub, sup { font-size: 0.7em; line-height: 0; }
+
+/* Títulos */
+h1, h2, h3, h4 {
+  font-family: "BalooThambi2", sans-serif;
+  line-height: 1.2;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+h1 { font-size: 2.4em; font-weight: 700; color: #d51d57; margin: 0.4em 0 0.2em 0; }
+h2 { font-size: 1.6em; font-weight: 400; margin: 1.3em 0 0.5em 0; }
+h3 { font-size: 1.3em; font-weight: 400; margin: 1.1em 0 0.4em 0; }
+h4 { font-size: 1.1em; font-weight: 400; margin: 1em 0 0.4em 0; }
+h1 .hnum, h2 .hnum, h3 .hnum, h4 .hnum { font-weight: 700; }
+h1.sem-numero { font-weight: 400; }
+p.autor { font-family: "BalooThambi2", sans-serif; text-align: right; margin: 0 0 1.4em 0; }
+p.subhead { font-family: "BalooThambi2", sans-serif; font-weight: 700; margin: 1em 0 0.3em 0; }
+
+/* Listas — marcador desenhado via ::before (cor por nível em papers_pdf.css) */
+ul.lista { list-style: none; margin: 0 0 0.5em 0; padding-left: 1.1em; }
+ul.lista ul.lista, li ul.lista, li ol { margin: 0.25em 0 0.25em 0; }
+ul.lista > li { position: relative; margin: 0 0 0.35em 0; }
+ul.lista > li::before { position: absolute; left: -1.05em; font-weight: 700; }
+li.b1::before { content: "\2022"; color: #d51d57; font-size: 1.2em; line-height: 1.25; }
+li.b2::before { content: "\2022"; color: #58595b; font-size: 1.1em; line-height: 1.3; }
+li.b3::before { content: "\25E6"; color: #58595b; font-size: 1.45em; line-height: 1.0; }
+li.b4::before { content: "\25AA"; color: #58595b; font-size: 1.1em; line-height: 1.3; }
+ol.lista-num, ol.lista-alfa { margin: 0 0 0.5em 0; padding-left: 1.6em; }
+ol.lista-num { list-style-type: decimal; }
+ol.lista-alfa { list-style-type: lower-alpha; }
+ol > li { margin: 0 0 0.35em 0; }
+
+/* Caixas de destaque (ATENÇÃO, IMPORTANTE, ...) */
+div.caixa {
+  background-color: #ffd69e;
+  border-radius: 0.8em;
+  padding: 0.7em 0.9em 0.3em 0.9em;
+  margin: 1em 0 1em 0.6em;
+  page-break-inside: avoid;
+}
+p.caixa-rotulo {
+  font-weight: 700;
+  color: #d51d57;
+  margin: 0 0 0.3em 0;
+  position: relative;
+}
+span.caixa-icone {
+  display: inline-block;
+  width: 1.3em; height: 1.3em; line-height: 1.3em;
+  border-radius: 50%;
+  background-color: #d51d57;
+  color: #ffffff;
+  text-align: center;
+  font-weight: 700;
+  margin: 0 0.45em 0 -1.4em;
+}
+div.caixa ul.lista, div.caixa ol { margin-bottom: 0.4em; }
+
+/* Figuras e quadros */
+/* Bloco da figura inteiro numa só coluna/página: rótulo + título + imagem +
+   legenda. A imagem é limitada pela altura da página (max-height) para que o
+   bloco caiba; figuras muito altas (fig-pagina) começam em página própria. */
+figure.figura {
+  margin: 1.2em 0; padding: 0; text-align: center;
+  break-inside: avoid; page-break-inside: avoid; -webkit-column-break-inside: avoid;
+}
+figure.fig-pagina {
+  break-before: page; page-break-before: always; -webkit-column-break-before: always;
+}
+/* Quadro em HTML: rótulo + título + 1ª linha de dados não se separam; o
+   resto pode quebrar entre linhas (tr com break-inside: avoid). As duas
+   partes da tabela ficam visualmente contínuas. */
+div.quadro-inicio { break-inside: avoid; page-break-inside: avoid; -webkit-column-break-inside: avoid; }
+table.quadro-parte1 { margin-bottom: 0; }
+table.quadro-parte2 { margin-top: 0; border-top: 0; }
+/* Quadro em HTML pode quebrar entre linhas (tr com break-inside: avoid). */
+figure.quadro-html { break-inside: auto; page-break-inside: auto; -webkit-column-break-inside: auto; }
+
+/* Quadros em HTML — fundo/cor de cada célula vêm do PDF (style inline) */
+table.quadro {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.85em;
+  line-height: 1.3;
+  text-align: left;
+}
+table.quadro th, table.quadro td {
+  padding: 0.35em 0.45em;
+  vertical-align: middle;
+  border: 1px solid #ffffff;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+table.quadro th { font-weight: 700; text-align: center; }
+table.quadro tr { page-break-inside: avoid; break-inside: avoid; }
+p.fig-nota { font-size: 0.85em; text-align: left; margin: 0.4em 0 0.2em 0; }
+p.fig-rotulo { font-weight: 700; font-size: 0.9em; color: #58595b; text-align: left; margin: 0 0 0.1em 0; }
+p.fig-titulo { font-family: "BalooThambi2", sans-serif; font-weight: 700; color: #d51d57; text-align: center; margin: 0 0 0.4em 0; }
+/* Rótulo/título nunca ficam sozinhos no fim de uma coluna/página. */
+p.fig-rotulo, p.fig-titulo {
+  break-after: avoid; page-break-after: avoid; -webkit-column-break-after: avoid;
+}
+/* !important + seletor mais específico: o epub.js (/reader) injeta
+   "img { max-height: <95% da página>px !important; max-width: <coluna>px !important }"
+   (Rendition.adjustImages), que venceria um valor normal. vh dentro do iframe
+   do epub.js = altura da página do leitor (testado). Leitor sem suporte a vh
+   descarta a declaração e fica com o limite dele (no epub.js, 95% da página). */
+div.fig-imagem { line-height: 0; }   /* sem vão de linha de base sob a imagem */
+div.fig-imagem img {
+  width: auto; height: auto;
+  max-width: 100% !important;
+  max-height: 70vh !important;   /* sobra espaço para rótulo + título + legenda */
+  object-fit: contain;
+}
+figure.fig-pagina div.fig-imagem img { max-height: 80vh !important; }
+.fig-fonte { display: block; font-size: 0.75em; line-height: 1.35; color: #58595b; text-align: left; margin: 0.3em 0 0 0; }
+p.continua { font-size: 0.85em; font-style: italic; text-align: right; margin: 0.2em 0 0 0; }
+
+/* Capa */
+body.capa { margin: 0; padding: 0; text-align: center; }
+div.capa { margin: 0; padding: 0; height: 100%; }
+div.capa img { max-width: 100%; max-height: 100%; }
+
+/* Sumário gerado (sumario.xhtml) — cor do nível 1 vem de papers_pdf.css */
+h1.sumario-titulo { font-family: "BalooThambi2", sans-serif; font-weight: 700; font-size: 2em; color: #d51d57; margin: 0.4em 0 0.8em 0; }
+ol.sumario, ol.sumario-secoes { list-style: none; margin: 0; padding: 0; }
+ol.sumario li.sum-n1 { margin: 0 0 0.9em 0; }
+ol.sumario li.sum-n1 > a {
+  display: block;
+  font-family: "BalooThambi2", sans-serif;
+  font-weight: 700;
+  font-size: 1.15em;
+  line-height: 1.3;
+  color: #d51d57;
+  text-decoration: none;
+  padding: 0.35em 0;          /* área de toque confortável no celular */
+}
+ol.sumario-secoes { margin: 0.1em 0 0 1.2em; }
+ol.sumario-secoes li.sum-n2 > a {
+  display: block;
+  color: #231f20;
+  text-decoration: none;
+  line-height: 1.35;
+  padding: 0.4em 0;           /* ~44px de altura de toque com o corpo padrão */
+  border-bottom: 1px solid #f1e3e7;
+}
+
+/* Sumário (nav.xhtml) */
+body.nav ol { list-style: none; padding-left: 1em; }
+body.nav a { text-decoration: none; color: inherit; }
