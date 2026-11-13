@@ -75,6 +75,14 @@ export default function ReaderPage() {
     }
     doc.body.classList.toggle("pdf-epub-edit-mode", editModeRef.current);
 
+    // Templates Papers (data-hub-template="papers_*" no <html> do EPUB) têm
+    // vários XHTML, e o serviço de edição só edita um documento — sem edição.
+    const template = doc.documentElement.getAttribute("data-hub-template") || "";
+    if (template.startsWith("papers_")) {
+      setHasEditableContent(false);
+      return;
+    }
+
     const editableEls = doc.querySelectorAll("[data-edit-id]");
     setHasEditableContent(editableEls.length > 0);
 

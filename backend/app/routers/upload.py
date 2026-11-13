@@ -46,7 +46,18 @@ async def upload_pdf(
     if stale_count:
         logger.warning("stale_conversions_cleared", count=stale_count)
 
-    if mode not in ("fiel", "texto", "caderno_conceitos_matadores_v2"):
+    if mode.startswith("papers_"):
+        # Template Papers: só aceita especialidade cadastrada em
+        # PAPERS_SPECIALTIES (pdf_processor_papers.py) — erro explícito em vez
+        # de cair silenciosamente no modo Fiel.
+        from app.services.conversion_service_papers import parse_papers_mode
+        if parse_papers_mode(mode) is None:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "PAPERS_SPECIALTY_NOT_SUPPORTED",
+                        "message": f"Especialidade Papers desconhecida: '{mode}'."},
+            )
+    elif mode not in ("fiel", "texto", "caderno_conceitos_matadores_v2"):
         mode = "fiel"
 
     SUPPORTED_DOCX_TEMPLATES = ("medcel", "generico", "caderno_conceitos_matadores")  # adicionar novos templates aqui conforme forem implementados

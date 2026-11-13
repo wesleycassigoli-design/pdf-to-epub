@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { useDropzone } from "react-dropzone";
-import { Upload, FileText, AlertCircle, CheckCircle2, Loader2, Image, Type, BookOpen, Lock } from "lucide-react";
+import { Upload, FileText, AlertCircle, CheckCircle2, Loader2, Image, Type, BookOpen, Lock, GraduationCap } from "lucide-react";
 import { cn, formatBytes } from "@/lib/utils";
 import { uploadPdf, type UploadResponse } from "@/lib/api";
 import { toast } from "sonner";
@@ -14,13 +14,19 @@ interface Props {
 // "awaiting_template": DOCX recebido, aguardando o usuário escolher o template
 // antes de enviar de fato — evita processar no padrão errado.
 type UploadState = "idle" | "awaiting_template" | "uploading" | "queued" | "error";
-type Mode = "fiel" | "texto" | "caderno_conceitos_matadores_v2";
+type Mode = "fiel" | "texto" | "caderno_conceitos_matadores_v2" | "papers";
 type Template = "medcel" | "generico" | "caderno_conceitos_matadores";
 
 const TEMPLATES: { id: Template; label: string; desc: string; available: boolean }[] = [
   { id: "medcel", label: "Medcel", desc: "Padrão editorial Medcel: seções numeradas, figuras e referências.", available: true },
   { id: "generico", label: "Genérico", desc: "Conversão simples: título, parágrafos e imagens, sem padrão fixo.", available: true },
   { id: "caderno_conceitos_matadores", label: "Caderno de Conceitos Matadores", desc: "Cadernos de revisão: destaques de conceito matador, listas com marcadores e capítulos numerados.", available: true },
+];
+
+// Especialidades do template Papers — espelha PAPERS_SPECIALTIES em
+// backend/app/services/pdf_processor_papers.py (o mode enviado é "papers_<slug>").
+const PAPERS_SPECIALTIES: { slug: string; label: string }[] = [
+  { slug: "pediatria", label: "Pediatria" },
 ];
 
 function isDocx(file: File) {
@@ -37,13 +43,15 @@ export function DropzoneUpload({ onSuccess }: Props) {
   const [errorMsg, setErrorMsg] = useState("");
   const [mode, setMode] = useState<Mode>("fiel");
   const [template, setTemplate] = useState<Template>("medcel");
+  const [papersSpecialty, setPapersSpecialty] = useState<string>("");
 
   const handleUpload = useCallback(async (file: File, tpl?: Template) => {
     setState("uploading");
     setProgress(0);
     setErrorMsg("");
     try {
-      const resp = await uploadPdf(file, mode, (pct) => setProgress(pct), tpl);
+      const effectiveMode = mode === "papers" ? (`papers_${papersSpecialty}` as const) : mode;
+      const resp = await uploadPdf(file, effectiveMode, (pct) => setProgress(pct), tpl);
       setState("queued");
       toast.success(isDocx(file) ? "DOCX enviado! Conversão iniciada." : "PDF enviado! Conversão iniciada.");
       onSuccess(resp);
@@ -58,7 +66,7 @@ export function DropzoneUpload({ onSuccess }: Props) {
       setState("error");
       toast.error("Falha no upload");
     }
-  }, [onSuccess, mode]);
+  }, [onSuccess, mode, papersSpecialty]);
 
   const onDrop = useCallback((accepted: File[]) => {
     if (accepted.length === 0) return;
@@ -75,6 +83,9 @@ export function DropzoneUpload({ onSuccess }: Props) {
     handleUpload(file);
   }, [handleUpload]);
 
+  // Papers: o upload só libera depois de escolher a especialidade.
+  const papersNeedsSpecialty = mode === "papers" && !papersSpecialty;
+
   const { getRootProps, getInputProps, isDragActive, fileRejections } = useDropzone({
     onDrop,
     accept: {
@@ -83,7 +94,7 @@ export function DropzoneUpload({ onSuccess }: Props) {
     },
     maxFiles: 1,
     maxSize: 100 * 1024 * 1024,
-    disabled: state === "uploading" || state === "queued" || state === "awaiting_template",
+    disabled: state === "uploading" || state === "queued" || state === "awaiting_template" || papersNeedsSpecialty,
   });
 
   const resetUpload = () => {
@@ -98,7 +109,7 @@ export function DropzoneUpload({ onSuccess }: Props) {
   return (
     <div className="w-full max-w-2xl mx-auto">
       {showModeSelector && (
-        <div className="mb-4 grid grid-cols-3 gap-3">
+        <div className="mb-4 grid grid-cols-2 gap-3">
           <button
             onClick={() => setMode("fiel")}
             className={cn(
@@ -144,6 +155,45 @@ export function DropzoneUpload({ onSuccess }: Props) {
               <p className="text-xs text-gray-500 mt-0.5">Cadernos de revisão em PDF: destaques de conceito matador, sumário e página de incidência.</p>
             </div>
           </button>
+          <button
+            onClick={() => setMode("papers")}
+            className={cn(
+              "flex items-start gap-3 rounded-xl border p-4 text-left transition-all",
+              mode === "papers"
+                ? "border-brand-500 bg-brand-500/10"
+                : "border-surface-border bg-surface-card hover:border-brand-500/40"
+            )}
+          >
+            <GraduationCap className={cn("h-5 w-5 mt-0.5", mode === "papers" ? "text-brand-600" : "text-gray-400")} />
+            <div>
+              <p className="text-sm font-semibold text-ink">Papers</p>
+              <p className="text-xs text-gray-500 mt-0.5">Guias de estudo para prova de título, por especialidade. EPUB reflow com sumário por capítulo.</p>
+            </div>
+          </button>
+        </div>
+      )}
+
+      {/* Segundo seletor — especialidade do Papers, antes do upload */}
+      {showModeSelector && mode === "papers" && (
+        <div className="mb-4 rounded-xl border border-surface-border bg-surface-card p-4">
+          <p className="text-xs text-gray-500 mb-3">Escolha a especialidade antes de enviar o PDF:</p>
+          <div className="grid grid-cols-2 gap-3">
+            {PAPERS_SPECIALTIES.map((sp) => (
+              <button
+                key={sp.slug}
+                onClick={() => setPapersSpecialty(sp.slug)}
+                className={cn(
+                  "flex items-center gap-2 rounded-xl border p-3.5 text-left transition-all",
+                  papersSpecialty === sp.slug
+                    ? "border-brand-500 bg-brand-500/10"
+                    : "border-surface-border bg-surface hover:border-brand-500/40"
+                )}
+              >
+                <BookOpen className={cn("h-4 w-4", papersSpecialty === sp.slug ? "text-brand-600" : "text-gray-400")} />
+                <p className="text-sm font-semibold text-ink">{sp.label}</p>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -206,7 +256,8 @@ export function DropzoneUpload({ onSuccess }: Props) {
         className={cn(
           "relative overflow-hidden border-2 border-dashed rounded-2xl p-12 text-center cursor-pointer transition-all duration-200",
           isDragActive && "border-brand-500 bg-brand-500/10",
-          state === "idle" && !isDragActive && "border-surface-border hover:border-brand-500/50 hover:bg-surface-hover",
+          state === "idle" && papersNeedsSpecialty && "border-surface-border bg-surface-card/50 cursor-not-allowed opacity-60",
+          state === "idle" && !papersNeedsSpecialty && !isDragActive && "border-surface-border hover:border-brand-500/50 hover:bg-surface-hover",
           state === "awaiting_template" && "border-surface-border bg-surface-card/50 cursor-not-allowed opacity-60",
           state === "uploading" && "border-brand-500/30 bg-brand-500/5 cursor-not-allowed",
           state === "queued" && "border-emerald-400 bg-emerald-50 cursor-not-allowed",
@@ -247,7 +298,13 @@ export function DropzoneUpload({ onSuccess }: Props) {
           )}
         </div>
 
-        {state === "idle" && (
+        {state === "idle" && papersNeedsSpecialty && (
+          <>
+            <p className="text-base font-medium text-ink mb-1">Escolha a especialidade acima para continuar</p>
+            <p className="text-sm text-gray-500">O upload é liberado depois da escolha</p>
+          </>
+        )}
+        {state === "idle" && !papersNeedsSpecialty && (
           <>
             <p className="text-lg font-medium text-ink mb-1">{isDragActive ? "Solte o arquivo aqui" : "Arraste um PDF ou DOCX, ou clique para selecionar"}</p>
             <p className="text-sm text-gray-500">Suporta arquivos até 100MB</p>

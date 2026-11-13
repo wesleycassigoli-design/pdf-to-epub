@@ -56,6 +56,13 @@ async def convert_pdf_to_epub(conversion_id: str, book_id: str, pdf_path: str, o
         await convert_pdf_to_epub_caderno_v2(conversion_id, book_id, pdf_path, original_name)
         return
 
+    if mode.startswith("papers_"):
+        # Template Papers (ex. "papers_pediatria") — pipeline isolado em
+        # conversion_service_papers.py. Delega e retorna.
+        from app.services.conversion_service_papers import convert_pdf_to_epub_papers
+        await convert_pdf_to_epub_papers(conversion_id, book_id, pdf_path, original_name, mode)
+        return
+
     from app.models.models import Book, Chapter, Conversion
     from app.services.pdf_processor import analyze_pdf
     from app.services.epub_generator import build_epub, build_chapter_epub

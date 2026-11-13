@@ -49,6 +49,13 @@ def _epub_name(original_name: str, suffix: str = "") -> str:
     return f"{base}{suffix}.epub"
 
 
+def _safe_title_filename(title: str) -> str:
+    """Título do capítulo → nome de arquivo, mantendo acentos; remove só o que
+    quebra sistemas de arquivos (/ \\ : * ? " < > | e caracteres de controle)."""
+    name = re.sub(r'[/\\:*?"<>|\x00-\x1f]', "", title)
+    return " ".join(name.split()).strip(" .") or "capitulo"
+
+
 def _last_step(logs: str | None) -> str | None:
     """Extrai a última tag [STEP] xxx gravada em Conversion.logs (progresso incremental)."""
     if not logs:
@@ -205,7 +212,17 @@ async def download_chapter_epub(
         _raise_if_storage_expired(book)
 
     orig = book.original_name if book else "livro"
-    safe_name = _epub_name(orig, suffix=f"_cap{chapter.chapter_number:02d}")
+    # Papers: único template que registra um capítulo de número 0 ("00 -
+    # Abertura"); o Fiel/Texto numera a partir de 1. Nele o título já é o
+    # nome do arquivo, com acentos ("05 - Neurologia.epub"). Demais
+    # templates: inalterado ("<livro>_capNN.epub").
+    has_abertura = (await db.execute(
+        select(Chapter.id).where(Chapter.book_id == book_id, Chapter.chapter_number == 0)
+    )).first() is not None
+    if has_abertura:
+        safe_name = f"{_safe_title_filename(chapter.title)}.epub"
+    else:
+        safe_name = _epub_name(orig, suffix=f"_cap{chapter.chapter_number:02d}")
     storage_path = f"epubs/{book_id}/chapters/ch{chapter.chapter_number:03d}.epub"
     local_tmp = os.path.join(settings.temp_dir, f"dl_{book_id}_ch{chapter.chapter_number:03d}.epub")
 

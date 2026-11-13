@@ -139,7 +139,7 @@ export interface AuthResponse {
 
 export const uploadPdf = async (
   file: File,
-  mode: "fiel" | "texto" | "caderno_conceitos_matadores_v2",
+  mode: "fiel" | "texto" | "caderno_conceitos_matadores_v2" | `papers_${string}`,
   onProgress?: (pct: number) => void,
   template?: "medcel" | "generico" | "caderno_conceitos_matadores",
 ): Promise<UploadResponse> => {
