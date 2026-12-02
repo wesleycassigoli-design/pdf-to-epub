@@ -142,6 +142,10 @@ class _Renderer:
             self.out.append(f'<p class="subhead">{runs_to_html(b.runs)}</p>')
         elif b.kind == "para":
             self.out.append(f"<p>{runs_to_html(b.runs)}</p>")
+        elif b.kind == "callout":
+            self.out.append(f'<p class="destaque" style="background-color: {b.fill}">{runs_to_html(b.runs)}</p>')
+        elif b.kind == "titulo_bold":
+            self.out.append(f'<p class="titulo-negrito">{runs_to_html(b.runs)}</p>')
         elif b.kind == "box":
             self.out.append('<div class="caixa">')
             if b.label:
@@ -160,7 +164,7 @@ class _Renderer:
                 cls += f" {_figure_size_class(b)}"
             self.out.append(f'<figure class="{cls}" id="{_figure_id(b)}">')
             head = []
-            if b.label:
+            if b.label and not b.label_hidden:
                 head.append(f'<p class="fig-rotulo">{_esc(b.label)}</p>')
             if b.title_runs:
                 head.append(f'<p class="fig-titulo">{runs_to_html(b.title_runs)}</p>')
@@ -176,7 +180,13 @@ class _Renderer:
                 self.out.extend(rest)
             elif b.image:
                 self.out.extend(head)
-                alt = _esc(b.label or "Figura")
+                full_alt = (b.alt or "").strip()
+                long_alt = len(full_alt) > _ALT_MAX or (bool(full_alt) and b.label.startswith(("Quadro", "Tabela")))
+                if long_alt:
+                    # texto longo: alt curto + texto completo acessível (<details>)
+                    alt = _esc((b.label or "Figura") + ": texto completo logo abaixo da imagem")
+                else:
+                    alt = _esc(full_alt or b.label or "Figura")
                 # max-width (não width): a imagem nunca passa da largura que tinha
                 # na coluna do PDF, e pode encolher por altura (max-height no CSS).
                 decl = [f"max-width: {b.width_pct:g}% !important"] if b.width_pct else []
@@ -184,12 +194,16 @@ class _Renderer:
                     decl.append(f"max-height: min(80vh, calc(100vh - {_text_reserve_em(b):.1f}em)) !important")
                 style = f' style="{"; ".join(decl)}"' if decl else ""
                 self.out.append(f'<div class="fig-imagem"><img src="../Images/{b.image}" alt="{alt}"{style}/></div>')
+                if long_alt:
+                    self.out.append(f'<details class="fig-texto"><summary>Texto da figura</summary><p>{_esc(full_alt)}</p></details>')
             if b.continua:
                 self.out.append('<p class="continua">(Continua)</p>')
             if b.caption_runs:
                 self.out.append(f'<figcaption class="fig-fonte">{runs_to_html(b.caption_runs)}</figcaption>')
             self.out.append("</figure>")
 
+
+_ALT_MAX = 250   # acima disso o texto vai em <details>, não no atributo alt
 
 _FIG_IDS: set[str] = set()
 

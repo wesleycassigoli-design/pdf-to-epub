@@ -175,3 +175,10 @@ ol.sumario-secoes li.sum-n2 > a {
 /* Sumário (nav.xhtml) */
 body.nav ol { list-style: none; padding-left: 1em; }
 body.nav a { text-decoration: none; color: inherit; }
+span.seta { font-family: "LibreFranklin", "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-variant-emoji: text; color: inherit; }
+
+details.fig-texto { margin: 0.4em 0 0.8em; font-size: 0.85em; }
+details.fig-texto summary { cursor: pointer; color: #666; }
+p.titulo-negrito { margin-bottom: 0.15em; break-after: avoid; }
+p.destaque { color: #ffffff; text-align: center; border-radius: 0.8em; padding: 0.5em 1em; margin: 0.8em 8%; font-weight: 700; }
+p.destaque b { font-weight: 700; }
