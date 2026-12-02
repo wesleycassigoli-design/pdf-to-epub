@@ -45,5 +45,8 @@ Thumbs.db
 
 # PDFs/DOCX de referencia (fora do Git)
 /_referencia_*/
-"referencia_thumbs/" 
-"tsconfig.tsbuildinfo" 
+
+# Arquivos gerados localmente
+referencia_thumbs/
+tsconfig.tsbuildinfo
+package-lock.json
