@@ -45,3 +45,5 @@ Thumbs.db
 
 # PDFs/DOCX de referencia (fora do Git)
 /_referencia_*/
+"referencia_thumbs/" 
+"tsconfig.tsbuildinfo" 
