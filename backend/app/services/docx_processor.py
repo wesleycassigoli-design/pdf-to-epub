@@ -65,11 +65,13 @@ class DocxImage:
 @dataclass
 class DocxBlock:
     """Bloco de conteúdo de uma seção."""
-    block_type: str      # "paragraph", "h3", "image", "list_item", "alert", "table"
+    block_type: str      # "paragraph", "h3", "image", "list_item", "alert", "table", "destaque"
     content: str = ""    # texto HTML-safe
     image: DocxImage = None
     raw_html: str = ""   # HTML já montado (para tabelas)
     level: int = 0        # nível de indentação nativo do Word (w:ilvl): 0-3 = nível 1-4
+    standalone_tag: bool = False  # destaque: a tag "#importante" veio num parágrafo próprio (antes do texto)
+    anchor: str = ""      # h3: id único e estável (preenchido pelo gerador)
 
 
 @dataclass
@@ -78,6 +80,7 @@ class DocxSection:
     number: int
     title: str           # ex: "1 INTRODUÇÃO"
     blocks: list[DocxBlock] = field(default_factory=list)
+    anchor: str = ""     # id único e estável da seção (sec04); preenchido pelo gerador
 
 
 @dataclass
@@ -98,7 +101,15 @@ class DocxStructure:
 H2_PATTERN = re.compile(
     r"^(\d{1,2})\s+([A-ZÁÉÍÓÚÂÊÎÔÛÃÕÀÜÇ][A-Za-zÁÉÍÓÚÂÊÎÔÛÃÕÀÜÇáéíóúâêîôûãõàüç\s\-\/\(\)]{2,60})$"
 )
-H3_PATTERN = re.compile(r"^(\d+\.\d+)\s+\S+")
+# Subseção numerada: 4.1, 4.1.1, 4.1.2.3 … seguida de espaço e texto. Só vale para parágrafo com
+# estilo de título OU negrito e texto curto (ver _is_h3_candidate) — evita pegar "1.5 mL/kg".
+H3_PATTERN = re.compile(r"^(\d+(?:\.\d+)+)\s+\S+")
+H3_MAX_LEN = 110
+
+# "#importante" -> caixa de destaque (<div class="destaque">).
+#   True  = opção A (como o EPUB modelo): a tag continua visível, em <b2>, dentro da caixa.
+#   False = opção B: a tag é só marcador e é removida do texto; a caixa continua igual.
+IMPORTANTE_TAG_VISIBLE = True
 AUTHOR_PATTERN = re.compile(r"[A-Z][a-záéíóú]+\s+[A-Z][a-záéíóú]+")
 ALERT_PATTERN = re.compile(r"^(ALERTA|PONTO DE PROVA|ATENÇÃO|IMPORTANTE|DICA|CUIDADO)[:\s]", re.IGNORECASE)
 IMPORTANTE_TAG_PATTERN = re.compile(r"#importante", re.IGNORECASE)
@@ -293,8 +304,27 @@ def _is_h2_candidate(text: str, runs: list[dict]) -> bool:
     return False
 
 
-def _is_h3_candidate(text: str) -> bool:
-    return bool(H3_PATTERN.match(text.strip()))
+def _is_h3_candidate(text: str, runs: list[dict] | None = None, paragraph=None) -> bool:
+    """Subseção numerada (4.1, 4.1.1…). Exige texto curto e (estilo de título OU negrito)."""
+    t = text.strip()
+    if not H3_PATTERN.match(t) or len(t) > H3_MAX_LEN or t.endswith((".", ";", ":", ",")):
+        return False
+    style = ""
+    try:
+        style = (paragraph.style.name or "").lower() if paragraph is not None and paragraph.style else ""
+    except Exception:
+        style = ""
+    if style.startswith(("heading", "título", "titulo", "title")):
+        return True
+    first = next((r for r in (runs or []) if r["text"].strip()), None)
+    return bool(first and first["bold"])
+
+
+def _strip_importante_tag(html: str) -> str:
+    """Opção B: remove a tag literal e normaliza os espaços que ela deixa."""
+    out = re.sub(r"<b2>(#importante)</b2>", r"\1", html, flags=re.IGNORECASE)
+    out = IMPORTANTE_TAG_PATTERN.sub("", out)
+    return re.sub(r"\s{2,}", " ", out).strip()
 
 
 def _is_list_item(paragraph, text: str) -> bool:
@@ -429,10 +459,51 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
     in_references = False
     pending_caption = ""
 
+    # Tabelas do Word na ORDEM do documento: cada tabela entra logo depois do parágrafo
+    # lógico que a precede no corpo (e não mais no fim da última seção).
+    para_group = {id(p._p): gi for gi, grp in enumerate(groups) for p in grp}
+    tables_after: list[tuple[int, object]] = []   # (índice do grupo anterior, tabela)
+    for tbl in doc.tables:
+        prev = tbl._tbl.getprevious()
+        anchor_gi = -1
+        while prev is not None:
+            if prev.tag == qn("w:p") and id(prev) in para_group:
+                anchor_gi = para_group[id(prev)]
+                break
+            prev = prev.getprevious()
+        tables_after.append((anchor_gi, tbl))
+    tables_after.sort(key=lambda t: t[0])
+    table_ptr = [0]
+    pending_importante = [False]   # "#importante" sozinho num parágrafo, aguardando o parágrafo seguinte
+
+    def _flush_importante_tag() -> None:
+        """A tag ficou sem parágrafo seguinte para envolver: sai como parágrafo comum."""
+        nonlocal current_section
+        if not pending_importante[0]:
+            return
+        pending_importante[0] = False
+        if current_section is None:
+            current_section = DocxSection(number=0, title="")
+            sections.append(current_section)
+        current_section.blocks.append(DocxBlock(block_type="paragraph", content=_highlight_importante_tag("#importante")))
+
+    def _emit_tables_before(abs_idx: int) -> None:
+        """Emite as tabelas cujo parágrafo anterior vem antes do grupo `abs_idx`."""
+        nonlocal current_section
+        while table_ptr[0] < len(tables_after) and tables_after[table_ptr[0]][0] < abs_idx:
+            _flush_importante_tag()
+            _, tbl = tables_after[table_ptr[0]]
+            table_ptr[0] += 1
+            if current_section is None:
+                current_section = DocxSection(number=0, title="")
+                sections.append(current_section)
+            current_section.blocks.append(DocxBlock(block_type="table", raw_html=_table_to_html(tbl)))
+
     body_groups = groups[start_idx:]
     _dbg("analyze_docx", f"Passo 2: iniciando loop do corpo, {len(body_groups)} grupos (start_idx={start_idx})")
     for _gi, group in enumerate(body_groups):
         _dbg("analyze_docx:loop_corpo", f"grupo {_gi + 1}/{len(body_groups)} (paras_fisicos={len(group)})")
+        _emit_tables_before(start_idx + _gi)
         # Imagem — verifica por parágrafo físico do grupo ANTES do texto vazio
         # (parágrafo de imagem às vezes não tem nenhum texto). Parágrafos do
         # grupo que renderam imagem não contribuem texto (mesma regra de antes,
@@ -446,6 +517,7 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
                     img.caption = pending_caption
                     pending_caption = ""
                 images_all.append(img)
+                _flush_importante_tag()
                 if current_section is None:
                     current_section = DocxSection(number=0, title="")
                     sections.append(current_section)
@@ -462,6 +534,18 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
 
         if not text:
             continue
+
+        # "#importante" sozinho no parágrafo: guarda e envolve o parágrafo IMEDIATAMENTE seguinte.
+        if IMPORTANTE_TAG_PATTERN.fullmatch(text.strip()) and not in_references:
+            _flush_importante_tag()
+            pending_importante[0] = True
+            continue
+        if pending_importante[0] and (
+            _is_reference_block(text) or CAPTION_PATTERN.match(text) or SOURCE_PATTERN.match(text)
+            or _is_h2_candidate(text, runs) or _is_h3_candidate(text, runs, para)
+            or _is_list_item(para, text) or ALERT_PATTERN.match(text)
+        ):
+            _flush_importante_tag()
 
         if _is_reference_block(text):
             in_references = True
@@ -496,7 +580,7 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
             current_section = DocxSection(number=0, title="")
             sections.append(current_section)
 
-        if _is_h3_candidate(text):
+        if _is_h3_candidate(text, runs, para):
             current_section.blocks.append(DocxBlock(block_type="h3", content=text))
             continue
 
@@ -519,18 +603,24 @@ def analyze_docx(docx_path: str, original_filename: str = "") -> DocxStructure:
 
         html_content = _runs_to_html(runs)
         if html_content.strip():
-            current_section.blocks.append(DocxBlock(block_type="paragraph", content=html_content))
+            standalone = pending_importante[0]
+            has_tag = bool(IMPORTANTE_TAG_PATTERN.search(text))
+            if standalone or has_tag:
+                # caixa de destaque: parágrafo seguinte à tag sozinha, ou o parágrafo inteiro
+                # quando a tag está no texto (início ou meio)
+                pending_importante[0] = False
+                if not IMPORTANTE_TAG_VISIBLE and has_tag:
+                    html_content = _strip_importante_tag(html_content)
+                current_section.blocks.append(
+                    DocxBlock(block_type="destaque", content=html_content, standalone_tag=standalone))
+            else:
+                current_section.blocks.append(DocxBlock(block_type="paragraph", content=html_content))
 
+    _flush_importante_tag()
+    _emit_tables_before(10 ** 9)   # tabelas depois do último parágrafo
     _dbg("analyze_docx", f"Passo 2 OK: loop do corpo terminou. secoes={len(sections)} imagens={len(images_all)} referencias={len(references)}")
 
-    # Tabelas
-    _dbg("analyze_docx", f"Passo 3: iniciando {len(doc.tables)} tabelas")
-    for _ti, table in enumerate(doc.tables):
-        _dbg("analyze_docx:loop_tabelas", f"tabela {_ti + 1}/{len(doc.tables)} rows={len(table.rows)} cols={len(table.columns)}")
-        html = _table_to_html(table)
-        if sections:
-            sections[-1].blocks.append(DocxBlock(block_type="table", raw_html=html))
-    _dbg("analyze_docx", "Passo 3 OK: tabelas processadas")
+    # (Tabelas já foram emitidas na ordem do documento, dentro do loop acima.)
 
     logger.info(
         "docx_analysis_done",

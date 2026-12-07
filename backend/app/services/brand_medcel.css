@@ -1,0 +1,184 @@
+/* brand_medcel.css — CSS proprio do template Medcel (DOCX). Copiado do CSS de marca Afya e
+   ajustado so para o Medcel; NAO importa nem altera epub_generator.py (Fiel/Texto).
+   Arquivo unico: a parte antes do marcador "EXTRAS" vira OEBPS/styles/brand.css (apos os
+   @font-face gerados) e a parte depois vira OEBPS/styles/brand-extras.css. */
+.capitulo {
+  text-align: left;
+  margin-bottom: 10px;
+  margin-top: 0px;
+  font-size: 30px;
+  color: #D31C5B;
+  font-family: "AfyaSans-Bold";
+}
+.nome_autor {
+  text-align: left;
+  margin-bottom: 10px;
+  margin-top: 10px;
+  font-size: 10px;
+  color: black;
+  font-family: "AfyaSans-Regular";
+}
+h1 {
+  font-family: "AfyaSans-Bold";
+  color: #D31C5B;
+  text-align: right;
+}
+h2, h3, h4, h5, h6 {
+  font-family: "AfyaSans-Regular";
+}
+h2, h3 {
+  color: #D31C5B;
+}
+h4, h5, h6 {
+  color: #363A3D;
+}
+b {
+  color: #363A3D;
+  font-family: "AfyaSans-Bold";
+}
+b2 {
+  color: #D31C5B;
+  font-family: "AfyaSans-Bold";
+}
+p {
+  color: #363A3D;
+  font-family: "AfyaSans-Regular";
+  line-height: 160%;
+}
+ol {
+  color: #363A3D;
+  font-family: "AfyaSans-Regular";
+  list-style-type: none;
+  line-height: 140%;
+  padding-left: 5px;
+}
+li {
+  color: #363A3D;
+  font-family: "AfyaSans-Regular";
+  list-style-type: none;
+  margin-left: 0;
+  padding-left: 0;
+  line-height: 130%;
+}
+ol.nivel2 {
+  margin-left: 1.5em;
+}
+ol.nivel3 {
+  margin-left: 2.5em;
+}
+ol.nivel4 {
+  margin-left: 3.5em;
+}
+.destaque {
+  background-color: #f1f1f1;
+  padding-top: 10px;
+  padding-bottom: 1px;
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  padding-left: 1em;
+  padding-right: 1em;
+  color: #D31C5B;
+  font-family: "AfyaSans-Bold";
+  margin-bottom: 1.2em;
+}
+
+.destaque p {
+  color: #363A3D;
+  font-family: "AfyaSans-Regular";
+}
+
+img {
+  border-radius: 5mm;
+}
+
+/* ==== EXTRAS ==== */
+.zoom {
+  width: 100%;
+  margin-top: 15px;
+  margin-bottom: 15px;
+}
+.zoom img {
+  margin-right: 8%;
+  margin-left: 5.4%;
+  width: 100%;
+}
+.zoom h5 {
+  font-family: "AfyaSans-Regular";
+  color: #363A3D;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+.zoom .fonte {
+  font-family: "AfyaSans-Light", "AfyaSans-Regular";
+  font-size: 0.8em;
+  color: #777;
+  text-align: right;
+}
+hr {
+  border: 0;
+  height: 2px;
+  background-image: linear-gradient(to right, transparent, #ccc, transparent);
+}
+.button1 {
+  background-color: #f1f1f1;
+  color: #D31C5B;
+  border: 1.4px solid #D31C5B;
+  border-radius: 1px;
+  padding: 10px 10px;
+  text-align: center;
+  text-decoration: none;
+  display: inline-block;
+  font-family: "AfyaSans-Regular";
+  font-size: 10px;
+  cursor: pointer;
+}
+.button1:hover {
+  background-color: #D31C5B;
+  color: white;
+}
+.sumario {
+  text-align: center;
+  margin-top: 2em;
+}
+.medcel-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-family: "AfyaSans-Regular";
+  font-size: 0.9em;
+}
+.medcel-table th {
+  background: #D31C5B;
+  color: #fff;
+  padding: 0.4em 0.6em;
+  text-align: left;
+  font-family: "AfyaSans-Bold";
+}
+.medcel-table td {
+  border: 1px solid #ddd;
+  padding: 0.4em 0.6em;
+  color: #363A3D;
+}
+.alert-box {
+  background: #f1f1f1;
+  border-left: 4px solid #D31C5B;
+  padding: 0.6em 1em;
+  margin: 1em 0;
+  font-family: "AfyaSans-Regular";
+  color: #363A3D;
+  font-size: 0.95em;
+}
+.fonte {
+  font-family: "AfyaSans-Light", "AfyaSans-Regular";
+  font-size: 0.8em;
+  color: #777;
+  text-align: right;
+}
+p.referencia {
+  /* Igual ao parágrafo normal do modelo (tamanho/margens herdados); só quebra URLs longas. */
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+h3.referencias {
+  margin-top: 1em;
+}
